@@ -1,0 +1,681 @@
+class_name SmgShowcase
+extends Node3D
+## 銃の展示台(CV9-K 風のビューア): 白いスタジオで銃を眺め、色違い・パーツ差し替え・分解図・ワイヤーフレーム・発砲を試す。
+## 対象は「slot_<枠>」を持つモデル(tools/blender/smg9.py で作るホーネット9)。
+##
+## 操作: 左ドラッグ 回る / ホイール 近づく・離れる / 1〜6 色 / E 分解 / W ワイヤーフレーム / F 撃つ(押しっぱなし)
+##       右のパネルで枠ごとのパーツを切り替え / Esc 試射場へ戻る
+##
+## 起動(開発用):
+##   godot --path . res://scenes/smg_showcase.tscn -- [--model=res://assets/models/guns/smg9.glb]
+##   撮影: --shots=DIR  決まった構図を順に撮って DIR/*.png に保存し、終了する
+
+const MODEL := "res://assets/models/guns/smg9.glb"
+const GUN_POS := Vector3(0, 1.0, 0)
+
+## 色違い: 名前, 塗装の色, 欠けて出る下地の色, 樹脂の色
+const SCHEMES := [
+	["SAKURA", Color(0.86, 0.13, 0.40), Color(0.95, 0.93, 0.93), Color(0.035, 0.036, 0.04)],
+	["XENO", Color(0.90, 0.90, 0.88), Color(0.55, 0.56, 0.58), Color(0.035, 0.036, 0.04)],
+	["BLAZE", Color(0.95, 0.40, 0.18), Color(0.95, 0.90, 0.85), Color(0.06, 0.05, 0.05)],
+	["VENOM", Color(0.30, 0.85, 0.45), Color(0.92, 0.95, 0.92), Color(0.035, 0.04, 0.036)],
+	["COBALT", Color(0.18, 0.42, 0.92), Color(0.88, 0.90, 0.95), Color(0.035, 0.036, 0.045)],
+	["STEALTH", Color(0.30, 0.31, 0.33), Color(0.62, 0.63, 0.66), Color(0.03, 0.03, 0.032)],
+]
+## 枠の日本語名
+const SLOT_NAMES := {
+	"sight": "サイト", "muzzle": "マズル", "stock": "ストック", "grip": "グリップ",
+	"foregrip": "フォアグリップ", "option": "オプション", "barrel": "銃身", "handguard": "ハンドガード",
+}
+const VARIANT_NAMES := {
+	"sight_A": "ドットサイト", "sight_B": "ホロサイト", "sight_C": "アイアンサイト",
+	"muzzle_A": "コンペンセイター", "muzzle_B": "サプレッサー",
+	"stock_A": "折りたたみ", "stock_B": "伸縮式",
+	"grip_A": "標準", "grip_B": "指掛け付き",
+	"foregrip_A": "縦型", "foregrip_B": "ハンドストップ",
+	"option_A": "ライト", "option_B": "レーザー",
+}
+## 分解図で各部品が動く向きと距離(銃の座標。-Z が銃口、+Y が上、+X が右)
+const EXPLODE := {
+	"upper_receiver": Vector3(0, 0.05, 0),
+	"lower_receiver": Vector3(0, -0.03, 0),
+	"bolt": Vector3(0.10, 0.06, 0),
+	"charging_handle": Vector3(-0.10, 0.06, 0),
+	"trigger": Vector3(0, -0.08, 0),
+	"magazine": Vector3(0, -0.20, 0),
+	"slot_stock": Vector3(0, 0.0, 0.17),
+	"slot_grip": Vector3(0, -0.11, 0.06),
+	"slot_barrel": Vector3(0, -0.005, -0.10),
+	"slot_handguard": Vector3(0, 0.07, -0.15),
+	"slot_muzzle": Vector3(0, 0.0, -0.28),
+	"slot_foregrip": Vector3(0, -0.12, -0.17),
+	"slot_sight": Vector3(0, 0.16, 0.02),
+	"slot_option": Vector3(0.12, 0.03, -0.22),
+}
+
+var _gun: Node3D
+var _parts: Dictionary = {}      # 名前 → [ノード, 元の位置]
+var _choice: Dictionary = {}     # 枠 → 候補の記号(A, B …)
+var _slots: Array[String] = []
+var _scheme := 0
+var _explode := 0.0
+var _explode_target := 0.0
+var _wire := false
+var _wire_nodes: Array[Node3D] = []
+var _paint_mats: Array[ShaderMaterial] = []
+var _plastic_mats: Array[ShaderMaterial] = []
+
+var _cam: Camera3D
+var _yaw := deg_to_rad(18.0)    # 0 = 銃の右側から見る
+var _pitch := 0.22
+var _dist := 1.15
+var _drag := false
+
+var _bolt: Node3D
+var _bolt_rest := Vector3.ZERO
+var _bolt_t := 1.0
+var _fire_hold := false
+var _cooldown := 0.0
+var _flash_light: OmniLight3D
+var _flash_mesh: MeshInstance3D
+var _flash_t := 0.0
+var _casings: Array = []         # [ノード, 速度, 回転速度, 残り時間]
+var _rng := RandomNumberGenerator.new()
+
+var _title: Label
+var _sub: Label
+var _slot_labels: Dictionary = {}
+var _explode_slider: HSlider
+var _view_buttons: Array[Button] = []
+var _scheme_buttons: Array[Button] = []
+
+
+func _ready() -> void:
+	_rng.seed = 3
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_build_studio()
+	var path := MODEL
+	var shots := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--model="):
+			path = a.trim_prefix("--model=")
+		elif a.begins_with("--shots="):
+			shots = a.trim_prefix("--shots=")
+	_load_gun(path)
+	_make_ui()
+	_set_scheme(0)
+	_update_cam()
+	if shots != "":
+		_run_shots(shots)
+
+
+# ======================= スタジオ(白い背景・柔らかい光・床の影) =======================
+func _build_studio() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.95, 0.955, 0.965)
+	var sky := Sky.new()
+	var sm := ProceduralSkyMaterial.new()
+	sm.sky_top_color = Color(0.85, 0.88, 0.92)
+	sm.sky_horizon_color = Color(0.95, 0.95, 0.96)
+	sm.ground_bottom_color = Color(0.35, 0.36, 0.38)
+	sm.ground_horizon_color = Color(0.8, 0.8, 0.82)
+	sky.sky_material = sm
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.9
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_white = 6.0
+	env.background_energy_multiplier = 1.12
+	env.ssao_enabled = true
+	env.ssao_radius = 0.08
+	env.ssao_intensity = 1.5
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	var key := DirectionalLight3D.new()
+	key.rotation_degrees = Vector3(-62, 35, 0)
+	key.light_energy = 1.6
+	key.shadow_enabled = true
+	key.directional_shadow_max_distance = 4.0
+	add_child(key)
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-20, -140, 0)
+	fill.light_energy = 0.45
+	add_child(fill)
+
+	# 床(白、影だけ落ちる)
+	var floor_mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(12, 12)
+	floor_mi.mesh = pm
+	var fm := StandardMaterial3D.new()
+	fm.albedo_color = Color(0.93, 0.94, 0.95)
+	fm.roughness = 1.0
+	floor_mi.material_override = fm
+	floor_mi.position = Vector3(0, GUN_POS.y - 0.32, 0)
+	add_child(floor_mi)
+
+	_cam = Camera3D.new()
+	_cam.fov = 32
+	_cam.near = 0.01
+	add_child(_cam)
+
+
+# ======================= 銃の読み込み =======================
+func _load_gun(path: String) -> void:
+	var scene := load(path) as PackedScene
+	if scene == null:
+		push_error("モデルが読めない: " + path)
+		return
+	_gun = scene.instantiate() as Node3D
+	_gun.position = GUN_POS
+	add_child(_gun)
+	GunVisual._apply_surfaces(_gun, 0.18, 4.0)
+	for mi in _gun.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		for k in m.mesh.get_surface_count():
+			var sm := m.get_surface_override_material(k) as ShaderMaterial
+			if sm == null:
+				continue
+			var kind := int(sm.get_shader_parameter("kind"))
+			if kind == 3 and not _paint_mats.has(sm):
+				_paint_mats.append(sm)
+			elif kind == 2 and not _plastic_mats.has(sm):
+				_plastic_mats.append(sm)
+	# 分解図で動かす部品(固定部品と枠)
+	var root := _gun.get_child(0) as Node3D if _gun.get_child_count() == 1 else _gun
+	for c in root.get_children():
+		if c is Node3D and EXPLODE.has(String(c.name)):
+			_parts[String(c.name)] = [c, (c as Node3D).position]
+		if String(c.name).begins_with("slot_"):
+			var key := String(c.name).trim_prefix("slot_")
+			_slots.append(key)
+			_choice[key] = "A"
+	GunVisual.show_default_parts(_gun, _choice)
+	_bolt = _gun.find_child("bolt", true, false) as Node3D
+	if _bolt:
+		_bolt_rest = _bolt.position
+	_add_markings()
+
+	_flash_light = OmniLight3D.new()
+	_flash_light.light_color = Color(1.0, 0.65, 0.3)
+	_flash_light.omni_range = 2.0
+	_flash_light.light_energy = 0.0
+	add_child(_flash_light)
+	_flash_mesh = MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.16, 0.16)
+	_flash_mesh.mesh = q
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	fm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	fm.albedo_texture = _flash_texture()
+	fm.albedo_color = Color(1.0, 0.75, 0.35)
+	_flash_mesh.material_override = fm
+	_flash_mesh.visible = false
+	add_child(_flash_mesh)
+
+
+## 刻印とマーク(デカールの代わり。部品の子にするので分解図でも一緒に動く)
+func _add_markings() -> void:
+	var upper := _gun.find_child("upper_receiver", true, false) as Node3D
+	if upper:
+		var l := Label3D.new()
+		l.text = "HORNET-9"
+		l.font_size = 64
+		l.pixel_size = 0.00012
+		l.modulate = Color(1, 1, 1, 0.9)
+		l.outline_size = 0
+		l.double_sided = false
+		l.position = Vector3(0.0206, 0.040, -0.120)
+		l.rotation_degrees = Vector3(0, 90, 0)
+		upper.add_child(l)
+	var lower := _gun.find_child("lower_receiver", true, false) as Node3D
+	if lower:
+		var s := Sprite3D.new()
+		s.texture = _sakura_texture()
+		s.pixel_size = 0.00011
+		s.double_sided = false
+		s.position = Vector3(0.0186, -0.045, -0.084)
+		s.rotation_degrees = Vector3(0, 90, 0)
+		lower.add_child(s)
+
+
+## 5枚の花びらのマーク(画像を作らずにコードで描く)
+func _sakura_texture() -> ImageTexture:
+	var n := 256
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	img.fill(Color(1, 1, 1, 0))
+	var c := Vector2(n, n) * 0.5
+	for y in n:
+		for x in n:
+			var p := Vector2(x, y) - c
+			var r := p.length() / (n * 0.5)
+			var a := atan2(p.y, p.x) + PI / 2
+			# 花びら: 5回対称の丸い形、先に切れ込み
+			var petal := absf(cos(a * 2.5))
+			var notch := 1.0 - 0.18 * pow(absf(sin(a * 5.0 * 0.5 * 2.0)), 8.0)
+			var edge := (0.55 + 0.42 * pow(petal, 0.6)) * notch
+			if r < edge:
+				var col := Color(1, 1, 1, 1)
+				if r < 0.16:
+					col = Color(0.95, 0.55, 0.7)
+				img.set_pixel(x, y, col)
+	return ImageTexture.create_from_image(img)
+
+
+func _flash_texture() -> ImageTexture:
+	var n := 128
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			var p := (Vector2(x, y) - Vector2(n, n) * 0.5) / (n * 0.5)
+			var a := atan2(p.y, p.x)
+			var star := 0.35 + 0.65 * pow(absf(cos(a * 3.0)), 6.0)
+			var v := clampf(1.0 - p.length() / star, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, v * v))
+	return ImageTexture.create_from_image(img)
+
+
+# ======================= 色・パーツ・表示 =======================
+func _set_scheme(i: int) -> void:
+	_scheme = i
+	var s: Array = SCHEMES[i]
+	for m in _paint_mats:
+		m.set_shader_parameter("base_color", s[1])
+		m.set_shader_parameter("edge_color", s[2])
+	for m in _plastic_mats:
+		m.set_shader_parameter("base_color", s[3])
+	for k in _scheme_buttons.size():
+		_scheme_buttons[k].button_pressed = k == i
+	_update_title()
+
+
+func _cycle_part(slot: String, step: int) -> void:
+	var node := _gun.find_child("slot_" + slot, true, false)
+	if node == null:
+		return
+	var names: Array[String] = []
+	for c in node.get_children():
+		names.append(String(c.name).trim_prefix(slot + "_"))
+	var idx := names.find(String(_choice[slot]))
+	_choice[slot] = names[(idx + step + names.size()) % names.size()]
+	GunVisual.show_default_parts(_gun, _choice)
+	if _wire:
+		_set_wire(true)
+	_update_slot_labels()
+
+
+func _set_view(mode: int) -> void:
+	# 0 = 通常 / 1 = 分解 / 2 = ワイヤーフレーム
+	_explode_target = 0.85 if mode == 1 else 0.0
+	_set_wire(mode == 2)
+	for k in _view_buttons.size():
+		_view_buttons[k].button_pressed = k == mode
+
+
+## ワイヤーフレーム: 白い面 + 黒い線(三角形の辺を線のメッシュにして重ねる)
+func _set_wire(on: bool) -> void:
+	_wire = on
+	for n in _wire_nodes:
+		n.queue_free()
+	_wire_nodes.clear()
+	var white := StandardMaterial3D.new()
+	white.albedo_color = Color(0.96, 0.96, 0.97)
+	white.roughness = 0.9
+	var line_mat := StandardMaterial3D.new()
+	line_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	line_mat.albedo_color = Color(0.25, 0.26, 0.3)
+	for mi in _gun.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		m.material_overlay = null
+		m.set_meta("wire", on)
+		if on:
+			m.material_override = white
+			if m.is_visible_in_tree():
+				var lines := MeshInstance3D.new()
+				lines.mesh = _edges(m.mesh)
+				lines.material_override = line_mat
+				m.add_child(lines)
+				_wire_nodes.append(lines)
+		else:
+			m.material_override = null
+
+
+func _edges(mesh: Mesh) -> ArrayMesh:
+	var pts := PackedVector3Array()
+	var seen := {}
+	for s in mesh.get_surface_count():
+		var arr := mesh.surface_get_arrays(s)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		for t in range(0, idx.size(), 3):
+			for e in 3:
+				var a := v[idx[t + e]]
+				var b := v[idx[t + (e + 1) % 3]]
+				var key := str(a.snapped(Vector3.ONE * 1e-5)) + str(b.snapped(Vector3.ONE * 1e-5))
+				var key2 := str(b.snapped(Vector3.ONE * 1e-5)) + str(a.snapped(Vector3.ONE * 1e-5))
+				if seen.has(key) or seen.has(key2):
+					continue
+				seen[key] = true
+				pts.append(a)
+				pts.append(b)
+	var out := ArrayMesh.new()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = pts
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
+	return out
+
+
+# ======================= 発砲 =======================
+func _fire() -> void:
+	_bolt_t = 0.0
+	_flash_t = 0.05
+	var tip := _muzzle_tip()
+	_flash_light.global_position = tip
+	_flash_mesh.global_position = tip + _gun.global_basis.z * -0.03
+	_flash_mesh.rotation.z = _rng.randf() * TAU
+	var port := _gun.find_child("ejection_port", true, false) as Node3D
+	if port:
+		var c := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.0048
+		cm.bottom_radius = 0.0048
+		cm.height = 0.019
+		c.mesh = cm
+		var bm := StandardMaterial3D.new()
+		bm.albedo_color = Color(0.85, 0.62, 0.25)
+		bm.metallic = 0.9
+		bm.roughness = 0.3
+		c.material_override = bm
+		add_child(c)
+		c.global_position = port.global_position
+		c.rotation = Vector3(PI / 2, 0, 0)
+		var vel := _gun.global_basis * Vector3(_rng.randf_range(1.2, 1.8), _rng.randf_range(1.0, 1.6), _rng.randf_range(0.0, 0.4))
+		_casings.append([c, vel, Vector3(_rng.randf_range(-20, 20), _rng.randf_range(-20, 20), 0), 1.5])
+
+
+func _muzzle_tip() -> Vector3:
+	var slot := _gun.find_child("slot_muzzle", true, false)
+	if slot:
+		for c in slot.get_children():
+			if (c as Node3D).visible:
+				var t := c.find_child("tip", true, false) as Node3D
+				if t:
+					return t.global_position
+	var m := _gun.find_child("muzzle", true, false) as Node3D
+	return m.global_position if m else _gun.global_position
+
+
+func _process(dt: float) -> void:
+	_explode = move_toward(_explode, _explode_target, dt * 1.6)
+	var e := ease(_explode, -2.0)
+	for k in _parts:
+		var p: Array = _parts[k]
+		(p[0] as Node3D).position = p[1] + EXPLODE[k] * e
+	if absf(_explode - _explode_target) > 0.0001 or _explode > 0.0:
+		_update_cam()
+	if _explode_slider and not _explode_slider.has_focus():
+		_explode_slider.set_value_no_signal(_explode * 100.0)
+
+	_cooldown -= dt
+	if (_fire_hold or Input.is_key_pressed(KEY_F)) and _cooldown <= 0.0 and _explode < 0.01:
+		_cooldown = 60.0 / 900.0
+		_fire()
+	if _bolt:
+		_bolt_t = minf(1.0, _bolt_t + dt / 0.06)
+		var k := _bolt_t / 0.35 if _bolt_t < 0.35 else 1.0 - (_bolt_t - 0.35) / 0.65
+		_bolt.position = _bolt_rest + Vector3(0, 0, 0.045 * clampf(k, 0.0, 1.0)) + (EXPLODE["bolt"] * ease(_explode, -2.0))
+	_flash_t -= dt
+	_flash_light.light_energy = 6.0 if _flash_t > 0.0 else 0.0
+	_flash_mesh.visible = _flash_t > 0.0
+	for c in _casings.duplicate():
+		var n := c[0] as Node3D
+		c[1] += Vector3(0, -9.8, 0) * dt
+		n.global_position += c[1] * dt
+		n.rotation += c[2] * dt
+		c[3] -= dt
+		if c[3] <= 0.0 or n.global_position.y < GUN_POS.y - 0.32:
+			n.queue_free()
+			_casings.erase(c)
+
+
+# ======================= カメラ・入力 =======================
+func _update_cam() -> void:
+	var target := GUN_POS + Vector3(0, -0.02, -0.06)
+	var dir := Vector3(cos(_pitch) * cos(_yaw), sin(_pitch), cos(_pitch) * sin(_yaw))
+	var d := _dist * lerpf(1.0, 1.35, ease(_explode, -2.0))
+	_cam.position = target + dir * d
+	_cam.look_at(target, Vector3.UP)
+	# 右のパネルの分だけ、銃を画面の左寄りに見せる
+	_cam.h_offset = 0.10 * d
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			_drag = mb.pressed
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			_dist = maxf(0.35, _dist * 0.92)
+			_update_cam()
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			_dist = minf(2.5, _dist / 0.92)
+			_update_cam()
+	elif event is InputEventMouseMotion and _drag:
+		var mm := event as InputEventMouseMotion
+		_yaw += mm.relative.x * 0.008
+		_pitch = clampf(_pitch + mm.relative.y * 0.006, -1.2, 1.3)
+		_update_cam()
+	elif event is InputEventKey and event.pressed and not event.echo:
+		var key := (event as InputEventKey).keycode
+		if key >= KEY_1 and key <= KEY_6:
+			_set_scheme(key - KEY_1)
+		elif key == KEY_E:
+			_set_view(0 if _explode_target > 0.0 else 1)
+		elif key == KEY_W:
+			_set_view(0 if _wire else 2)
+		elif key == KEY_ESCAPE:
+			get_tree().change_scene_to_file("res://scenes/test_range.tscn")
+
+
+# ======================= 画面の表示 =======================
+func _make_ui() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	_title = Label.new()
+	_title.position = Vector2(48, 28)
+	_title.add_theme_font_size_override("font_size", 72)
+	_title.add_theme_color_override("font_color", Color(0.1, 0.11, 0.13))
+	layer.add_child(_title)
+	_sub = Label.new()
+	_sub.position = Vector2(52, 16)
+	_sub.add_theme_font_size_override("font_size", 18)
+	_sub.add_theme_color_override("font_color", Color(0.2, 0.5, 0.35))
+	layer.add_child(_sub)
+
+	var panel := PanelContainer.new()
+	panel.anchor_left = 1.0
+	panel.anchor_right = 1.0
+	panel.anchor_bottom = 1.0
+	panel.offset_left = -400
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.97, 0.97, 0.98)
+	sb.border_color = Color(0.85, 0.86, 0.88)
+	sb.border_width_left = 2
+	sb.content_margin_left = 28
+	sb.content_margin_right = 28
+	sb.content_margin_top = 24
+	panel.add_theme_stylebox_override("panel", sb)
+	layer.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+
+	box.add_child(_heading("色"))
+	var grid := GridContainer.new()
+	grid.columns = 3
+	box.add_child(grid)
+	for i in SCHEMES.size():
+		var b := _button(SCHEMES[i][0], func() -> void: _set_scheme(i))
+		b.toggle_mode = true
+		b.custom_minimum_size = Vector2(108, 34)
+		var st := StyleBoxFlat.new()
+		st.bg_color = SCHEMES[i][1]
+		st.set_corner_radius_all(3)
+		b.add_theme_stylebox_override("normal", st)
+		var stp := st.duplicate() as StyleBoxFlat
+		stp.border_color = Color(0.1, 0.1, 0.12)
+		stp.set_border_width_all(3)
+		b.add_theme_stylebox_override("pressed", stp)
+		b.add_theme_stylebox_override("hover", st)
+		b.add_theme_color_override("font_color", Color(1, 1, 1) if i != 1 else Color(0.2, 0.2, 0.2))
+		b.add_theme_color_override("font_pressed_color", Color(1, 1, 1) if i != 1 else Color(0.2, 0.2, 0.2))
+		grid.add_child(b)
+		_scheme_buttons.append(b)
+
+	box.add_child(_heading("パーツ"))
+	for slot in _slots:
+		var node := _gun.find_child("slot_" + slot, true, false)
+		if node == null or node.get_child_count() < 2:
+			continue
+		var row := HBoxContainer.new()
+		var name_l := Label.new()
+		name_l.text = SLOT_NAMES.get(slot, slot)
+		name_l.custom_minimum_size = Vector2(120, 0)
+		name_l.add_theme_color_override("font_color", Color(0.3, 0.32, 0.36))
+		row.add_child(name_l)
+		row.add_child(_button("<", func() -> void: _cycle_part(slot, -1)))
+		var v := Label.new()
+		v.custom_minimum_size = Vector2(150, 0)
+		v.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_theme_color_override("font_color", Color(0.75, 0.42, 0.1))
+		row.add_child(v)
+		_slot_labels[slot] = v
+		row.add_child(_button(">", func() -> void: _cycle_part(slot, 1)))
+		box.add_child(row)
+	_update_slot_labels()
+
+	box.add_child(_heading("表示"))
+	var views := HBoxContainer.new()
+	for i in 3:
+		var b := _button(["通常", "分解", "ワイヤー"][i], func() -> void: _set_view(i))
+		b.toggle_mode = true
+		b.custom_minimum_size = Vector2(108, 34)
+		views.add_child(b)
+		_view_buttons.append(b)
+	_view_buttons[0].button_pressed = true
+	box.add_child(views)
+	_explode_slider = HSlider.new()
+	_explode_slider.max_value = 100
+	_explode_slider.value_changed.connect(func(v: float) -> void:
+		_explode = v / 100.0
+		_explode_target = _explode)
+	box.add_child(_explode_slider)
+
+	var fire := Button.new()
+	fire.text = "撃つ (F)"
+	fire.custom_minimum_size = Vector2(0, 56)
+	var fs := StyleBoxFlat.new()
+	fs.bg_color = Color(0.1, 0.11, 0.13)
+	fire.add_theme_stylebox_override("normal", fs)
+	fire.add_theme_color_override("font_color", Color(0.35, 0.9, 0.6))
+	fire.add_theme_font_size_override("font_size", 26)
+	fire.button_down.connect(func() -> void: _fire_hold = true)
+	fire.button_up.connect(func() -> void: _fire_hold = false)
+	box.add_child(fire)
+	var help := Label.new()
+	help.text = "左ドラッグ 回す / ホイール 寄る\n1〜6 色 / E 分解 / W ワイヤー"
+	help.add_theme_color_override("font_color", Color(0.5, 0.52, 0.56))
+	help.add_theme_font_size_override("font_size", 14)
+	box.add_child(help)
+
+
+func _heading(t: String) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.add_theme_font_size_override("font_size", 20)
+	l.add_theme_color_override("font_color", Color(0.15, 0.16, 0.2))
+	return l
+
+
+func _button(t: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = t
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(cb)
+	return b
+
+
+func _update_title() -> void:
+	if _title:
+		_title.text = "HORNET-9"
+		_sub.text = "ホーネット9  //  " + String(SCHEMES[_scheme][0])
+
+
+func _update_slot_labels() -> void:
+	for slot in _slot_labels:
+		var key: String = String(slot) + "_" + String(_choice[slot])
+		(_slot_labels[slot] as Label).text = VARIANT_NAMES.get(key, key)
+
+
+# ======================= 撮影(開発用) =======================
+func _run_shots(dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	await _wait(0.6)
+	await _save(dir + "/01_standard.png")
+	_yaw = deg_to_rad(160.0)
+	_update_cam()
+	await _wait(0.2)
+	await _save(dir + "/02_left_rear.png")
+	_yaw = deg_to_rad(18.0)
+	_update_cam()
+	_set_view(1)
+	await _wait(1.2)
+	await _save(dir + "/03_exploded.png")
+	_set_view(2)
+	await _wait(0.3)
+	await _save(dir + "/04_wire.png")
+	_set_view(0)
+	for i in [1, 2, 4]:
+		_set_scheme(i)
+		await _wait(0.2)
+		await _save(dir + "/05_scheme_%s.png" % SCHEMES[i][0])
+	_set_scheme(0)
+	for slot in ["sight", "muzzle", "stock", "grip", "foregrip", "option"]:
+		_cycle_part(slot, 1)
+	await _wait(0.3)
+	await _save(dir + "/06_variants_B.png")
+	_cycle_part("sight", 1)
+	await _wait(0.2)
+	await _save(dir + "/07_iron.png")
+	for slot in ["sight", "muzzle", "stock", "grip", "foregrip", "option"]:
+		_choice[slot] = "A"
+	GunVisual.show_default_parts(_gun, _choice)
+	_update_slot_labels()
+	_fire()
+	await _wait(0.025)
+	await _save(dir + "/08_fire.png")
+	_yaw = deg_to_rad(-25.0)
+	_pitch = 0.5
+	_dist = 0.5
+	_update_cam()
+	await _wait(0.2)
+	await _save(dir + "/09_top_close.png")
+	get_tree().quit()
+
+
+func _wait(sec: float) -> void:
+	await get_tree().create_timer(sec).timeout
+
+
+func _save(path: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	print("saved ", path)

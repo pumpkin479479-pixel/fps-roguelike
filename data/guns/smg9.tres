@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="GunType" format=3]
+
+[ext_resource type="Script" path="res://scripts/guns/gun_type.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "smg9"
+display_name = "ホーネット9"
+reference = "APC9 / MPX 系の 9mm SMG"
+era = 4
+fire_mode = 0
+damage = 9.0
+rpm = 900.0
+magazine = 30
+reload_time = 1.8
+pellets = 1
+spread_deg = 2.8
+bullet_speed = 70.0
+bullet_size = 0.2
+bullet_color = Color(1, 0.5, 0.75, 1)
+recoil = 0.55
+weight = 2.6
+model_path = "res://assets/models/guns/smg9.glb"
+placeholder_dims = Vector3(0.3, 0.1, 0.12)
+body_color = Color(0.86, 0.13, 0.4, 1)
+accent_color = Color(0.05, 0.05, 0.06, 1)
+ads_eye_dist = 0.12

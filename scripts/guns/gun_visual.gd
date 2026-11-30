@@ -13,6 +13,10 @@ const SURFACES := {
 	"wood": [1, Color()],
 	"wood_dark": [1, Color()],
 	"bakelite": [2, Color()],
+	"paint": [3, Color(0.86, 0.86, 0.84)],
+	"polymer": [2, Color()],
+	"rubber": [2, Color()],
+	"anodized": [0, Color(0.55, 0.56, 0.6)],
 }
 
 
@@ -35,6 +39,7 @@ static func build(gun: GunType, wear := 0.5, pattern_seed := 0.0) -> Node3D:
 				m.name = "muzzle"
 				m.position = Vector3(0, 0.05, -0.8)
 				root.add_child(m)
+			show_default_parts(root)
 			_apply_surfaces(root, wear, pattern_seed)
 			return root
 	return _placeholder(gun)
@@ -64,6 +69,20 @@ static func _apply_surfaces(root: Node, wear: float, pattern_seed: float) -> voi
 				sm.set_shader_parameter("seed", pattern_seed)
 				cache[src.resource_name] = sm
 			(mi as MeshInstance3D).set_surface_override_material(k, cache[src.resource_name])
+
+
+## 差し替えパーツ: "slot_<枠>" の子(<枠>_A, <枠>_B …)のうち1つだけを表示する。
+## choice に無い枠は最初の候補(_A)を出す。
+static func show_default_parts(root: Node, choice := {}) -> void:
+	for slot in root.find_children("slot_*", "Node3D", true, false):
+		var key := String(slot.name).trim_prefix("slot_")
+		var want := String(choice.get(key, ""))
+		var kids := slot.get_children()
+		for i in kids.size():
+			var k := kids[i] as Node3D
+			if k == null:
+				continue
+			k.visible = (String(k.name) == key + "_" + want) if want != "" else (i == 0)
 
 
 static func find_muzzle(root: Node3D) -> Node3D:

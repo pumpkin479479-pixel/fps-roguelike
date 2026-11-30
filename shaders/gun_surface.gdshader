@@ -1,7 +1,7 @@
 shader_type spatial;
 // 銃の素材: 単色の部品に、角の擦れ・細かい傷・色むら・木目を自動で付ける。
 // 模様は銃自身の座標で決まるので、銃を動かしても模様は滑らない。
-// kind: 0 = 金属, 1 = 木, 2 = 樹脂
+// kind: 0 = 金属, 1 = 木, 2 = 樹脂, 3 = 塗装(角が欠けて下地の明るい金属が出る。色違いはこの色を差し替える)
 
 uniform vec3 base_color : source_color = vec3(0.08);
 uniform float metallic_value = 0.55;
@@ -88,6 +88,17 @@ void fragment() {
 		col *= mix(0.88, 1.08, big);
 		col = mix(col, col * 1.6 + 0.02, edge * 0.5);
 		rough = mix(rough, 0.7, fine * 0.4);
+	} else if (kind == 3) {
+		// 塗装: 色むらは控えめ、角は塗装が欠けて明るい下地、細かい傷も明るい線で見せる
+		col *= mix(0.93, 1.05, big);
+		col *= mix(0.97, 1.02, fine);
+		float chip = edge * (0.5 + wear * 0.5);
+		col = mix(col, edge_color, chip);
+		metal = mix(metal, 0.8, chip);
+		rough = mix(rough, 0.3, chip);
+		float sc = scratches(obj_pos, wear) * wear * 0.35;
+		col = mix(col, edge_color, sc * 0.5);
+		rough = mix(rough, rough + 0.08, fine);
 	} else {
 		// 金属: 黒染めのむら、角の擦れで地金、細かい傷は明るく光る
 		col *= mix(0.8, 1.2, big);
