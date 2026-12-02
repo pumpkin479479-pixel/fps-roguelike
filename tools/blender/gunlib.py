@@ -40,7 +40,9 @@ PALETTE = {
     "rubber": ((0.025, 0.025, 0.028), 0.0, 0.8),      # ゴム(バットパッド)
     "anodized": ((0.045, 0.047, 0.055), 0.6, 0.35),   # 黒いアルマイト(サイト・ライト)
     "bronze": ((0.62, 0.36, 0.16), 0.9, 0.3),         # マズルの金色の部品
-    "lens": ((0.10, 0.32, 0.45), 0.7, 0.04),          # 青みのあるレンズの膜(反射コート)
+    "lens": ((0.10, 0.32, 0.45), 0.7, 0.04),          # 青みのあるレンズの膜(反射コート)。半透明にする
+    "reticle": ((1.0, 0.02, 0.01), 0.0, 0.5),         # 照準の赤い点(光る)
+    "plate": ((0.55, 0.56, 0.58), 0.85, 0.32),        # 銘板(明るい金属)
 }
 
 
@@ -58,9 +60,12 @@ def material(name):
     bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Metallic"].default_value = metal
     bsdf.inputs["Roughness"].default_value = rough
-    if name == "glow":
+    if name in ("glow", "reticle"):
         bsdf.inputs["Emission Color"].default_value = (*color, 1.0)
-        bsdf.inputs["Emission Strength"].default_value = 4.0
+        bsdf.inputs["Emission Strength"].default_value = 4.0 if name == "glow" else 1.2  # 照準の点は強すぎると白く飛ぶ
+    if name == "lens":
+        bsdf.inputs["Alpha"].default_value = 0.28  # glTF では BLEND(半透明)として書き出される
+        m.surface_render_method = "BLENDED"
     m.name = name
     return m
 

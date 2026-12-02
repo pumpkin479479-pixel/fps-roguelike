@@ -92,7 +92,8 @@ void fragment() {
 		// 塗装: 色むらは控えめ、角は塗装が欠けて明るい下地、細かい傷も明るい線で見せる
 		col *= mix(0.93, 1.05, big);
 		col *= mix(0.97, 1.02, fine);
-		float chip = edge * (0.5 + wear * 0.5);
+		// 曲面(丸い棒など)では法線がなだらかに変わるので、はっきりした角だけを欠けにする
+		float chip = smoothstep(0.45, 0.95, edge) * (0.5 + wear * 0.5);
 		col = mix(col, edge_color, chip);
 		metal = mix(metal, 0.8, chip);
 		rough = mix(rough, 0.3, chip);

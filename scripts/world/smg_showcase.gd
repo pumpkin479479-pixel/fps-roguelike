@@ -43,6 +43,7 @@ const EXPLODE := {
 	"charging_handle": Vector3(-0.10, 0.06, 0),
 	"trigger": Vector3(0, -0.08, 0),
 	"magazine": Vector3(0, -0.20, 0),
+	"nameplate": Vector3(0.09, 0.05, 0),
 	"slot_stock": Vector3(0, 0.0, 0.17),
 	"slot_grip": Vector3(0, -0.11, 0.06),
 	"slot_barrel": Vector3(0, -0.005, -0.10),
@@ -223,18 +224,22 @@ func _load_gun(path: String) -> void:
 
 ## 刻印とマーク(デカールの代わり。部品の子にするので分解図でも一緒に動く)
 func _add_markings() -> void:
-	var upper := _gun.find_child("upper_receiver", true, false) as Node3D
-	if upper:
-		var l := Label3D.new()
-		l.text = "HORNET-9"
-		l.font_size = 64
-		l.pixel_size = 0.00012
-		l.modulate = Color(1, 1, 1, 0.9)
-		l.outline_size = 0
-		l.double_sided = false
-		l.position = Vector3(0.0206, 0.040, -0.120)
-		l.rotation_degrees = Vector3(0, 90, 0)
-		upper.add_child(l)
+	# 銘板(nameplate)に名前を刻印したように見せる: 暗い文字 + 右下に少しずらした明るい縁(彫りの段差の光)
+	var plate := _gun.find_child("nameplate", true, false) as Node3D
+	if plate:
+		for k in 2:
+			var l := Label3D.new()
+			l.text = "HORNET-9  9x19"
+			l.font_size = 64
+			l.pixel_size = 0.000095
+			l.outline_size = 0
+			l.double_sided = false
+			l.shaded = true
+			l.modulate = Color(0.92, 0.93, 0.95, 0.9) if k == 0 else Color(0.08, 0.08, 0.09, 1.0)
+			# k=0: 光る縁(下へ少しずらす)、k=1: 彫りの影(手前)
+			l.position = Vector3(0.0002 + k * 0.0001, -0.00025 if k == 0 else 0.0, 0.00025 if k == 0 else 0.0)
+			l.rotation_degrees = Vector3(0, 90, 0)
+			plate.add_child(l)
 	var lower := _gun.find_child("lower_receiver", true, false) as Node3D
 	if lower:
 		var s := Sprite3D.new()
@@ -668,6 +673,26 @@ func _run_shots(dir: String) -> void:
 	_update_cam()
 	await _wait(0.2)
 	await _save(dir + "/09_top_close.png")
+	# 構えた視点: 目(ads_eye の少し後ろ)からサイト越しに前を見る
+	var eye := _gun.find_child("ads_eye", true, false) as Node3D
+	if eye:
+		_cam.h_offset = 0.0
+		_cam.fov = 40
+		_cam.global_position = eye.global_position + _gun.global_basis.z * 0.10
+		_cam.look_at(eye.global_position - _gun.global_basis.z * 2.0, Vector3.UP)
+		await _wait(0.2)
+		await _save(dir + "/10_aim.png")
+		_cycle_part("sight", 1)
+		await _wait(0.2)
+		await _save(dir + "/11_aim_holo.png")
+		_cycle_part("sight", -1)
+	_cam.fov = 32
+	_yaw = deg_to_rad(60.0)
+	_pitch = 0.15
+	_dist = 0.45
+	_update_cam()
+	await _wait(0.2)
+	await _save(dir + "/12_nameplate.png")
 	get_tree().quit()
 
 

@@ -92,6 +92,23 @@ def tube_z(name, center, length, radius, mat, segments=20):
     return o
 
 
+def hollow_tube_y(name, y0, y1, r_out, r_in, mat, z=0.0, x=0.0, segments=40):
+    """Y 方向の中空の筒(サイトの筒など)。削りを使わずに直接作る(前後が素通しで覗ける)。"""
+    bm = bmesh.new()
+    rings = []
+    for (y, r) in ((y0, r_in), (y0, r_out), (y1, r_out), (y1, r_in)):
+        rings.append([bm.verts.new((x + r * math.cos(math.tau * k / segments), y, z + r * math.sin(math.tau * k / segments)))
+                      for k in range(segments)])
+    for a, b in zip(rings, rings[1:] + rings[:1]):
+        for k in range(segments):
+            j = (k + 1) % segments
+            bm.faces.new((a[k], a[j], b[j], b[k]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    o = g._new_object(name, bm, mat)
+    g.smooth(o, 40)
+    return o
+
+
 def cutters(objs):
     """削る形のリスト(まとめて1つにすると重なりで削りが失敗することがあるので、1つずつ削る)。"""
     return objs
@@ -110,7 +127,8 @@ def pin(x, y, z, r=0.0022, mat="steel_worn"):
 
 def holes_x(points, r, depth=0.08):
     """X 方向に貫通する丸穴の削り型。points は (y, z)。"""
-    return [g.tube_x("c", (0, py, pz), depth, r, "recess", segments=18) for (py, pz) in points]
+    # 円柱(tube_x)で貫通させると削りが壁を作らず失敗するので、丸い断面のロフトで削る
+    return [slot_x(py - r, py + r, pz, 2 * r, depth=depth) for (py, pz) in points]
 
 
 def slot_x(y0, y1, zc, h, x=0.0, depth=0.08, mat="recess"):
@@ -132,8 +150,8 @@ cs.append(g.box("c", (-REC_W / 2, -0.030, 0.026), (0.005, 0.070, 0.016), "recess
 for sx in (1, -1):
     cs.append(g.box("c", (sx * REC_W / 2, 0.0, REC_TOP - 0.009), (0.003, 0.40, 0.0016), "recess"))  # 肩の段差の線
     cs.append(slot_x(-0.098, -0.042, 0.030, 0.026, x=sx * REC_W / 2, depth=0.003, mat="paint"))                 # 後ろの浅いパネル
-    cs.append(slot_x(0.098, 0.168, 0.044, 0.010, x=sx * REC_W / 2, depth=0.003, mat="paint"))                   # 前の浅いパネル
-cs += [g.tube_x("c", (-REC_W / 2, -0.060, 0.016), 0.006, 0.0042, "recess", segments=20)]         # スリングの QD 穴(左)
+    cs.append(slot_x(0.098, 0.168, 0.043, 0.016 if sx > 0 else 0.010, x=sx * REC_W / 2, depth=0.003, mat="paint"))  # 前の浅いパネル(右は銘板が入る)
+cs += [slot_x(-0.060 - 0.0042, -0.060 + 0.0042, 0.016, 0.0084, x=-REC_W / 2, depth=0.006)]         # スリングの QD 穴(左)
 for sx in (1, -1):
     cs.append(slot_x(0.112, 0.160, 0.022, 0.009, x=sx * REC_W / 2, depth=0.005, mat="paint"))            # 前の肉抜き(浅い)
     cs.append(g.box("c", (sx * REC_W / 2, 0.0, 0.0105), (0.003, 0.36, 0.0018), "recess"))   # 上下の合わせ目の線
@@ -206,7 +224,7 @@ mag_body = g.loft("mag_body", [
     g.ring((0, MAG_Y, MAG_BOT), (1, 0, 0), (0, 1, 0), RR(MAG_W, MAG_D, 0.0045, 3)),
     g.ring((0, MAG_Y, MAG_TOP), (1, 0, 0), (0, 1, 0), RR(MAG_W, MAG_D, 0.0045, 3)),
 ], "polymer", smooth_angle=50)
-win = [g.tube_x("c", (MAG_W / 2, MAG_Y - 0.004, -0.030 - i * 0.0125), 0.010, 0.0024, "recess", segments=14) for i in range(13)]
+win = [slot_x(MAG_Y - 0.004 - 0.0024, MAG_Y - 0.004 + 0.0024, -0.030 - i * 0.0125, 0.0048, x=MAG_W / 2, depth=0.010) for i in range(13)]
 cut(mag_body, cutters(win))
 g.bevel(mag_body, 0.0010, 2, angle=40)
 ribs = [g.box("mag_rib", (-MAG_W / 2 - 0.0004, MAG_Y, -0.040 - i * 0.008), (0.0016, MAG_D - 0.008, 0.0028), "polymer", bevel=0.0006)
@@ -225,7 +243,18 @@ top_bullet = g.tube_y("mag_top_bullet", MAG_Y + 0.007, MAG_Y + 0.016, 0.0047, "c
 magazine = g.join("magazine", [mag_body, mag_pad, case_col, top_case, top_bullet] + ribs + pad_grip)
 g.set_pivot(magazine, (0, MAG_Y, MAG_TOP))
 
-fixed = [upper_receiver, lower_receiver, bolt, charging_handle, trigger, magazine]
+# 銘板: 右側面の窪みにはめ込む金属の板。名前の刻印はゲーム側(展示台)で板の上に付ける
+NP_Y0, NP_Y1, NP_Z, NP_H = 0.101, 0.165, 0.043, 0.0128
+nameplate = g.loft("nameplate_body", [
+    g.ring((REC_W / 2 - 0.0012, (NP_Y0 + NP_Y1) / 2, NP_Z), (0, 1, 0), (0, 0, 1), RR(NP_Y1 - NP_Y0, NP_H, 0.002, 3)),
+    g.ring((REC_W / 2 + 0.0008, (NP_Y0 + NP_Y1) / 2, NP_Z), (0, 1, 0), (0, 0, 1), RR(NP_Y1 - NP_Y0, NP_H, 0.002, 3)),
+], "plate", smooth_angle=30)
+g.bevel(nameplate, 0.0005, 2, angle=30)
+np_screws = [g.tube_x("np_screw", (REC_W / 2 + 0.0009, yy, NP_Z), 0.0008, 0.0014, "steel_worn", segments=12) for yy in (NP_Y0 + 0.004, NP_Y1 - 0.004)]
+nameplate = g.join("nameplate", [nameplate] + np_screws)
+g.set_pivot(nameplate, (REC_W / 2 + 0.0008, (NP_Y0 + NP_Y1) / 2, NP_Z))
+
+fixed = [upper_receiver, lower_receiver, bolt, charging_handle, trigger, magazine, nameplate]
 
 # ======================= 差し替えパーツ =======================
 # 各パーツは「取り付け位置」を原点にして作る。set_pivot で原点を移し、slot_<枠> の子にする。
@@ -253,17 +282,35 @@ def add_variant(slot, obj, label):
 
 # ---- ストック A: 折りたたみ式の骨組み(三角)
 sy = SLOTS["stock"][1]
-top_bar = g.sweep_yz("st_top", [(0, sy, 0.044), (0, sy - 0.120, 0.040), (0, -0.290, 0.036)], RR(0.022, 0.024, 0.006, 3), "paint")
-cut(top_bar, cutters(holes_x([(sy - 0.040 - i * 0.030, 0.0405) for i in range(4)], 0.0060)))
-low_bar = g.sweep_yz("st_low", [(0, sy - 0.006, 0.004), (0, -0.285, -0.050)], RR(0.017, 0.017, 0.005, 3), "paint")
-cut(low_bar, cutters([slot_x(sy - 0.060 - i * 0.045, sy - 0.035 - i * 0.045, 0.004 - (0.060 + i * 0.045) * 0.29 + 0.012, 0.005)
-                        for i in range(2)]))
+# 棒は横から見た形を押し出して作り(削りが確実に効く)、角を大きく丸める
+TOP_A, TOP_B = (sy, 0.044), (-0.290, 0.036)       # 上の棒の中心線(前, 後ろ)
+LOW_A, LOW_B = (sy - 0.006, 0.004), (-0.285, -0.050)
+
+
+def bar_profile(a, b, h):
+    """a→b の中心線に沿った太さ h の帯(YZ 平面の四角形)。"""
+    dy, dz = b[0] - a[0], b[1] - a[1]
+    ln = math.hypot(dy, dz)
+    ny, nz = -dz / ln * h / 2, dy / ln * h / 2
+    return [(a[0] + ny, a[1] + nz), (b[0] + ny, b[1] + nz), (b[0] - ny, b[1] - nz), (a[0] - ny, a[1] - nz)]
+
+
+def on_line(a, b, y):
+    return a[1] + (y - a[0]) / (b[0] - a[0]) * (b[1] - a[1])
+
+
+top_bar = g.prism("st_top", bar_profile(TOP_A, TOP_B, 0.024), 0.020, "paint")
+cut(top_bar, cutters(holes_x([(y, on_line(TOP_A, TOP_B, y)) for y in [sy - 0.045 - i * 0.032 for i in range(4)]], 0.0062)))
+low_bar = g.prism("st_low", bar_profile(LOW_A, LOW_B, 0.016), 0.016, "paint")
+cut(low_bar, cutters([slot_x(yc - 0.010, yc + 0.010, on_line(LOW_A, LOW_B, yc), 0.005) for yc in (sy - 0.060, sy - 0.100)]))
 st_plate = g.prism("st_plate", [(-0.282, 0.052), (-0.298, 0.052), (-0.298, -0.072), (-0.282, -0.066)], 0.026, "paint")
 st_pad = g.prism("st_pad", [(-0.298, 0.054), (-0.312, 0.052), (-0.314, -0.072), (-0.298, -0.074)], 0.032, "rubber")
 cut(st_pad, cutters([g.box("c", (0, -0.312, 0.042 - i * 0.0085), (0.04, 0.006, 0.0032), "recess") for i in range(13)]))
 st_hinge = g.box("st_hinge", (0, sy - 0.006, 0.026), (0.030, 0.016, 0.040), "anodized")
-for o in (top_bar, low_bar, st_plate, st_pad, st_hinge):
+for o in (st_plate, st_pad, st_hinge):
     g.bevel(o, 0.0015, 2, angle=40)
+for o in (top_bar, low_bar):
+    g.bevel(o, 0.0035, 3, angle=40)
 stock_a = g.join("stock_tmp", [top_bar, low_bar, st_plate, st_pad, st_hinge])
 add_variant("stock", stock_a, "A")
 
@@ -292,11 +339,16 @@ def grip(widths, depths, slope=0.30, length=0.092, finger=False):
         if finger and 0.2 < t < 0.9:
             d += 0.003 * math.sin(t * math.pi * 6)
         rings.append(g.ring((0, yc, zc), (1, 0, 0), (0, 1, 0), RR(widths[i], d, min(widths[i], d) * 0.45, 4)))
+    # 下端は少し広げて手が滑り落ちない形にする(別の板は付けない)
+    for k, grow in ((1, 0.004), (2, 0.0045)):
+        t = 1.0 + k * 0.035
+        zc = gz - t * length
+        yc = gy - 0.012 - t * length * slope
+        w, d = widths[-1] + grow, depths[-1] + grow
+        rings.append(g.ring((0, yc, zc), (1, 0, 0), (0, 1, 0), RR(w, d, min(w, d) * 0.45, 4)))
     body = g.loft("grip_body", rings, "polymer", smooth_angle=70)
     g.subdivide(body, 1)
-    cap = g.box("grip_cap", (0, gy - 0.012 - length * slope, gz - length - 0.003), (widths[-1] + 0.002, depths[-1] + 0.004, 0.006),
-                "paint", bevel=0.002)
-    return g.join("grip_tmp", [body, cap])
+    return body
 
 
 add_variant("grip", grip([0.026, 0.029, 0.030, 0.031, 0.030, 0.029], [0.044, 0.042, 0.040, 0.042, 0.043, 0.042]), "A")
@@ -351,7 +403,7 @@ for sx in (1, -1):
     for y0 in (0.190, 0.236, 0.282):
         cs.append(slot_x(y0, y0 + 0.032, BORE_Z - 0.002, 0.0078, x=sx * HG_W / 2, depth=0.012))
     for i in range(5):  # 上段の小さい丸穴(冷却)
-        cs.append(g.tube_x("c", (sx * HG_W / 2, 0.195 + i * 0.026, BORE_Z + 0.014), 0.012, 0.0022, "recess", segments=14))
+        cs.append(slot_x(0.195 + i * 0.026 - 0.002, 0.195 + i * 0.026 + 0.002, BORE_Z + 0.0105, 0.004, x=sx * HG_W / 2, depth=0.012))
 cut(hg, cutters(cs))
 g.bevel(hg, 0.0015, 2, angle=35)
 hg_rail = rail("hg_rail", HG_Y0 + 0.002, HG_Y1 - 0.004, BORE_Z + HG_H / 2 - 0.0005)
@@ -364,12 +416,12 @@ add_variant("handguard", hga, "A")
 # ---- フォアグリップ A: 縦型、B: ハンドストップ(斜め)
 fy, fz = SLOTS["foregrip"][1], SLOTS["foregrip"][2]
 fga = g.loft("fg_body", [g.ring((0, fy, fz - 0.006 - t * 0.062), (1, 0, 0), (0, 1, 0), RR(w, d, min(w, d) * 0.45, 4))
-                         for t, w, d in [(0, 0.024, 0.030), (0.3, 0.026, 0.028), (0.7, 0.027, 0.029), (1, 0.026, 0.028)]],
+                         for t, w, d in [(0, 0.024, 0.030), (0.3, 0.026, 0.028), (0.7, 0.027, 0.029), (0.95, 0.027, 0.029),
+                                         (1.03, 0.031, 0.033), (1.08, 0.031, 0.033)]],
                  "polymer", smooth_angle=70)
 g.subdivide(fga, 1)
 fga_clamp = g.box("fg_clamp", (0, fy, fz - 0.004), (0.026, 0.036, 0.008), "anodized", bevel=0.0015)
-fga_cap = g.box("fg_cap", (0, fy, fz - 0.070), (0.028, 0.030, 0.006), "paint", bevel=0.002)
-add_variant("foregrip", g.join("foregrip_tmp", [fga, fga_clamp, fga_cap]), "A")
+add_variant("foregrip", g.join("foregrip_tmp", [fga, fga_clamp]), "A")
 fgb = g.prism("fgb_body", [(fy - 0.030, fz - 0.002), (fy + 0.020, fz - 0.002), (fy + 0.026, fz - 0.010), (fy + 0.010, fz - 0.030),
                            (fy - 0.004, fz - 0.032)], 0.022, "polymer")
 g.bevel(fgb, 0.003, 3, angle=40)
@@ -382,17 +434,17 @@ mount = g.prism("rd_mount", [(sy0 - 0.018, sz0), (sy0 + 0.018, sz0), (sy0 + 0.01
                 0.022, "anodized")
 cut(mount, cutters([slot_x(sy0 - 0.008, sy0 + 0.008, sz0 + 0.010, 0.010)]))
 g.bevel(mount, 0.0012, 2)
-rd_tube = g.tube_y("rd_tube", sy0 - 0.020, sy0 + 0.020, 0.0175, "anodized", z=OPT_Z, segments=40)
-cut(rd_tube, cutters([g.tube_y("c", sy0 - 0.030, sy0 + 0.030, 0.0140, "recess", z=OPT_Z, segments=32)]))
+rd_tube = hollow_tube_y("rd_tube", sy0 - 0.020, sy0 + 0.020, 0.0175, 0.0140, "anodized", z=OPT_Z)
 g.bevel(rd_tube, 0.0012, 2)
-rd_hood = g.tube_y("rd_hood", sy0 + 0.014, sy0 + 0.026, 0.0190, "anodized", z=OPT_Z, segments=40)
-cut(rd_hood, cutters([g.tube_y("c", sy0 + 0.010, sy0 + 0.030, 0.0155, "recess", z=OPT_Z, segments=32)]))
+rd_hood = hollow_tube_y("rd_hood", sy0 + 0.014, sy0 + 0.026, 0.0190, 0.0155, "anodized", z=OPT_Z)
 g.bevel(rd_hood, 0.0008, 2)
 rd_lens = g.tube_y("rd_lens", sy0 + 0.010, sy0 + 0.011, 0.0141, "lens", z=OPT_Z, segments=32)
 rd_turret_t = tube_z("rd_turret_top", (0, sy0, OPT_Z + 0.0215), 0.009, 0.0060, "anodized")
 rd_turret_r = g.tube_x("rd_turret_side", (0.020, sy0, OPT_Z), 0.008, 0.0058, "anodized", segments=20)
-rd_base = g.box("rd_base", (0, sy0, sz0 + 0.022), (0.026, 0.030, 0.006), "anodized", bevel=0.0012)
-add_variant("sight", g.join("sight_tmp", [mount, rd_tube, rd_hood, rd_lens, rd_turret_t, rd_turret_r, rd_base]), "A")
+rd_base = g.box("rd_base", (0, sy0, sz0 + 0.017), (0.026, 0.030, 0.006), "anodized", bevel=0.0012)
+# 照準点(赤い点): レンズの中心に小さく光る点。構えたとき筒の中に見える
+rd_dot = g.tube_y("rd_dot", sy0 + 0.0098, sy0 + 0.0100, 0.0009, "reticle", z=OPT_Z, segments=12)
+add_variant("sight", g.join("sight_tmp", [mount, rd_tube, rd_hood, rd_lens, rd_dot, rd_turret_t, rd_turret_r, rd_base]), "A")
 
 hb_base = g.box("hb_base", (0, sy0, sz0 + 0.006), (0.030, 0.050, 0.012), "anodized")
 g.bevel(hb_base, 0.002, 2, angle=40)
@@ -401,7 +453,16 @@ cut(hb_hood, cutters([g.box("c", (0, sy0 + 0.008, sz0 + 0.030), (0.028, 0.05, 0.
 g.bevel(hb_hood, 0.002, 2, angle=40)
 hb_glass = g.box("hb_glass", (0, sy0 + 0.018, sz0 + 0.030), (0.028, 0.001, 0.026), "lens")
 hb_btn = [g.box("hb_btn", (0.016, sy0 - 0.016 + i * 0.009, sz0 + 0.007), (0.003, 0.006, 0.005), "rubber", bevel=0.001) for i in range(2)]
-add_variant("sight", g.join("sight_tmp", [hb_base, hb_hood, hb_glass] + hb_btn), "B")
+hb_dot = g.tube_y("hb_dot", sy0 + 0.0172, sy0 + 0.0174, 0.0007, "reticle", z=sz0 + 0.030, segments=12)
+hb_ring = []
+for k in range(16):  # 点のまわりの円(ホロサイトらしい照準)
+    a = math.tau * k / 16
+    hb_ring.append(g.box("hb_ring", (math.cos(a) * 0.0042, sy0 + 0.0173, sz0 + 0.030 + math.sin(a) * 0.0042), (0.0018, 0.0002, 0.0006),
+                         "reticle"))
+    hb_ring[-1].data.transform(Matrix.Translation(Vector((math.cos(a) * 0.0042, sy0 + 0.0173, sz0 + 0.030 + math.sin(a) * 0.0042))) @
+                               Matrix.Rotation(-a + math.pi / 2, 4, "Y") @
+                               Matrix.Translation(-Vector((math.cos(a) * 0.0042, sy0 + 0.0173, sz0 + 0.030 + math.sin(a) * 0.0042))))
+add_variant("sight", g.join("sight_tmp", [hb_base, hb_hood, hb_glass, hb_dot] + hb_ring + hb_btn), "B")
 
 ir_base = g.box("ir_base", (0, sy0, sz0 + 0.004), (0.022, 0.020, 0.008), "anodized", bevel=0.0012)
 ir_leaf = g.box("ir_leaf", (0, sy0 - 0.004, sz0 + 0.018), (0.020, 0.005, 0.022), "anodized")
