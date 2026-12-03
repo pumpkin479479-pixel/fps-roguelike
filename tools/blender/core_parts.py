@@ -172,3 +172,79 @@ def drill(rf, rail_top, rail_bot):
         rings.append(g.ring_y(y, dz, pts))
     bit = g.loft("dr_bit", rings, "blade", smooth_angle=35)
     return g.join("melee_tmp", rail_clamp(rf - 0.025, rf, rail_top, rail_bot) + [motor, cap, band, neck, chuck, bit] + knurl)
+
+
+# ======================= 入れ子の枠(銃身ごとのマズル・近接) =======================
+# 銃身はコアの銃身ごと置き換える。マズル(先端)と近接(下のレール)は銃身ごとに位置が違うので、
+# 各銃身の候補の子に入れ子の枠 slot_<枠>__<銃身の文字> を持つ(gun_visual.gd は "__" 以降を無視して同じ枠として扱う)。
+def mark(parent, name, pos):
+    """目印の空ノード(tip: 弾の出る所、ads_eye: 構えたときの目、front_post_tip: 照星の先)。"""
+    g.attach(g.empty(name, pos), parent)
+
+
+def nested_slot(parent, slot, label, pos, items):
+    """parent の子に入れ子の枠 slot_<slot>__<label> を作る。items: [(候補の文字, オブジェクト or None, tip の位置 or None)]"""
+    s_ = g.empty(f"slot_{slot}__{label}", pos)
+    g.attach(s_, parent)
+    for letter, obj, tip_pos in items:
+        name = f"{slot}_{letter}__{label}"
+        if obj is None:
+            obj = g.empty(name, pos)
+        else:
+            obj.name = name
+            obj.data.name = name
+            g.set_pivot(obj, pos)
+        g.attach(obj, s_)
+        if tip_pos is not None:
+            mark(obj, "tip", tip_pos)
+
+
+def circle(r, n=24):
+    return [(r * math.cos(math.tau * k / n), r * math.sin(math.tau * k / n)) for k in range(n)]
+
+
+def disk_cut_y(y0, y1, r, z, x=0.0, n=24):
+    return g.loft("c", [g.ring_y(y0, z, circle(r, n), x=x), g.ring_y(y1, z, circle(r, n), x=x)], "recess", smooth_angle=60)
+
+
+# ---- マズル(先端): どの銃身の先にも付く。bores: [(高さ, 銃口の半径)]。戻り値 (オブジェクト, 先端の y)
+def compensator(y, bores):
+    L, parts = 0.032, []
+    for (z, r) in bores:
+        R = r + 0.0045
+        body = g.loft("comp", [g.ring_y(y - 0.003, z, circle(R - 0.001, 32)), g.ring_y(y, z, circle(R, 32)),
+                               g.ring_y(y + L - 0.004, z, circle(R, 32)), g.ring_y(y + L, z, circle(R - 0.0015, 32))], "anodized", smooth_angle=40)
+        cs = [disk_cut_y(y - 0.01, y + L + 0.01, max(r * 0.55, 0.0045), z)]
+        cs += [g.box("c", (0, y + 0.008 + i * 0.008, z + R), (R * 0.9, 0.0040, R * 0.9), "recess") for i in range(3)]
+        cs += [slot_x(y + 0.006 + i * 0.008, y + 0.010 + i * 0.008, z, R * 0.9, x=sx * R, depth=0.004) for sx in (1, -1) for i in range(3)]
+        cut(body, cutters(cs))
+        ring_ = g.tube_y("comp_ring", y + 0.001, y + 0.004, R + 0.0006, "paint", z=z, segments=32)
+        parts += [body, ring_]
+    return g.join("muzzle_tmp", parts), y + L
+
+
+def suppressor(y, bores):
+    L, parts = 0.095, []
+    for (z, r) in bores:
+        R = r + 0.0075
+        body = g.loft("supp", [g.ring_y(y - 0.004, z, circle(r + 0.002, 36)), g.ring_y(y + 0.006, z, circle(R, 36)),
+                               g.ring_y(y + L - 0.008, z, circle(R, 36)), g.ring_y(y + L, z, circle(R - 0.004, 36))], "anodized", smooth_angle=40)
+        cut(body, cutters([disk_cut_y(y + L - 0.01, y + L + 0.01, max(r * 0.5, 0.004), z)]))
+        g.bevel(body, 0.0006, 2, angle=50)
+        band = g.tube_y("supp_band", y + 0.030, y + 0.042, R + 0.0005, "paint", z=z, segments=36)
+        parts += [body, band]
+    return g.join("muzzle_tmp", parts), y + L
+
+
+def muzzle_slot(parent, label, y, bores):
+    tip0 = (0, y + 0.001, bores[0][0])
+    comp, cy = compensator(y, bores)
+    supp, sy = suppressor(y, bores)
+    nested_slot(parent, "muzzle", label, (0, y, bores[0][0]), [
+        ("A", None, tip0), ("B", comp, (0, cy, bores[0][0])), ("C", supp, (0, sy, bores[0][0]))])
+
+
+def melee_slot(parent, label, rf, top):
+    bot = top - 0.0065
+    nested_slot(parent, "melee", label, (0, rf, bot), [
+        ("A", None, None), ("B", bayonet(rf, top, bot), None), ("C", drill(rf, top, bot), None)])
