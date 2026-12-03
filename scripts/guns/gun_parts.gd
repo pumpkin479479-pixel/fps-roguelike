@@ -40,13 +40,10 @@ const CORE_NOTES := {
 
 const PARTS := [
 	# ---------------- スパロウ(オート) ----------------
-	{"id": "sp_comp", "core": "sparrow", "slot": "barrel", "letter": "B", "name": "コンペンセイター", "role": Role.EXTEND,
-		"desc": "連射しても跳ねにくい。手数をそのまま当てる",
-		"mods": {"recoil": 0.45, "spread": 0.75, "weight_add": 0.1}},
-	{"id": "sp_carbine", "core": "sparrow", "slot": "barrel", "letter": "C", "name": "カービンキット", "role": Role.COMPENSATE,
-		"desc": "長い銃身で中距離に届く。少し重い",
-		"mods": {"damage": 1.35, "bullet_speed": 1.6, "spread": 0.45, "life": 1.6, "recoil": 0.8, "rpm": 0.9, "weight_add": 0.9}},
-	{"id": "sp_gatling", "core": "sparrow", "slot": "barrel", "letter": "D", "name": "ハンドガトリング", "role": Role.EXTREME,
+	{"id": "sp_long", "core": "sparrow", "slot": "barrel", "letter": "B", "name": "ロングスライド", "role": Role.COMPENSATE,
+		"desc": "スライドと銃身を延ばして中距離に届く。少し重い",
+		"mods": {"damage": 1.35, "bullet_speed": 1.6, "spread": 0.45, "life": 1.6, "recoil": 0.8, "rpm": 0.9, "weight_add": 0.7}},
+	{"id": "sp_gatling", "core": "sparrow", "slot": "barrel", "letter": "C", "name": "ハンドガトリング", "role": Role.EXTREME,
 		"desc": "回り始めるまで遅いが、回りきると弾をばら撒く。とても重い",
 		"mods": {"fire_mode": GunType.FireMode.AUTO, "rpm": 3.2, "spinup": 0.6, "damage": 0.75, "spread": 2.2, "recoil": 0.45,
 			"weight_add": 3.0}},

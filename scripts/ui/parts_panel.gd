@@ -134,10 +134,11 @@ func _process(_dt: float) -> void:
 
 func _rebuild() -> void:
 	for c in _rows.get_children():
+		_rows.remove_child(c)   # 同じフレームで2回作り直しても重ならないように、すぐ外す
 		c.queue_free()
 	var h := _player.holder
 	var g := h.gun()
-	_unlimited_btn.button_pressed = _range.get("unlimited")
+	_unlimited_btn.set_pressed_no_signal(_range.get("unlimited"))   # 信号を出すと作り直しが入れ子になる
 	_unlimited_btn.text = "試遊: パーツ使い放題 %s" % ("ON" if _range.get("unlimited") else "OFF")
 	if g == null:
 		_title.text = "銃を持っていない"

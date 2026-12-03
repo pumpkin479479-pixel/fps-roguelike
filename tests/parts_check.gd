@@ -77,6 +77,15 @@ func _ready() -> void:
 	_check("ハウンドのガトリングに spin がある", h._spin_node != null)
 	_check("ガトリングにサイレンサーが付く", sp.parts.has("muzzle"))
 	print("[parts] ガトリング: 装弾 %d  連射 %.0f  DPS %.0f" % [sp.magazine, sp.rpm, sp.dps()])
+	# 弾がカカシに当たって DPS が出るか
+	var d2 := dummy
+	d2._hits.clear()
+	var from := p.camera.global_position
+	for k in 5:
+		# 遅い弾で確かめる(--headless は1フレームが長く、速い弾は的をすり抜けることがある)
+		bm.spawn(from, (d2.global_position - from).normalized() * 4.0, BulletManager.Team.PLAYER, 10.0, 2.0, 0.2, Color.WHITE)
+	await get_tree().create_timer(1.0).timeout
+	_check("弾がカカシに当たる (%d 回)" % d2._hits.size(), d2._hits.size() >= 1)
 	# 銃身を変えると付かなくなるマズルは外れる
 	print("[parts] 失敗 %d 件" % _fail)
 	get_tree().quit(1 if _fail > 0 else 0)

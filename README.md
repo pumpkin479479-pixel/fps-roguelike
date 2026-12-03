@@ -16,6 +16,7 @@
 
 メインシーンは試射場 `scenes/test_range.tscn` です(F5 で起動)。
 
+- パーツの付け替えの試遊(Tab で付け替え、X で分解、手前のカカシで DPS 計測): [docs/parts_trial.md](docs/parts_trial.md)
 - M1(銃と弾幕の試作)の内容、操作、負荷テストの使い方: [docs/M1.md](docs/M1.md)
 - 弾幕の負荷テスト: `tools\bench\run_bench.bat`
 - 銃モデルの作り直し: `tools\blender\build_all.bat`
