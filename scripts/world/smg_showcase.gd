@@ -138,7 +138,9 @@ func _build_studio() -> void:
 
 	var key := DirectionalLight3D.new()
 	key.rotation_degrees = Vector3(-62, 35, 0)
-	key.light_energy = 1.6
+	key.light_energy = 1.5
+	key.light_angular_distance = 6.0   # 大きな光源として影の縁をぼかす(Forward+)
+	key.shadow_blur = 2.0
 	key.shadow_enabled = true
 	key.directional_shadow_max_distance = 4.0
 	add_child(key)
@@ -146,6 +148,12 @@ func _build_studio() -> void:
 	fill.rotation_degrees = Vector3(-20, -140, 0)
 	fill.light_energy = 0.45
 	add_child(fill)
+	# 後ろ上からの細い光: 上面と角に反射の線を出して形を読みやすくする
+	var rim := DirectionalLight3D.new()
+	rim.rotation_degrees = Vector3(-35, 160, 0)
+	rim.light_energy = 0.7
+	rim.light_specular = 1.6
+	add_child(rim)
 
 	# 床(白、影だけ落ちる)
 	var floor_mi := MeshInstance3D.new()
@@ -174,7 +182,7 @@ func _load_gun(path: String) -> void:
 	_gun = scene.instantiate() as Node3D
 	_gun.position = GUN_POS
 	add_child(_gun)
-	GunVisual._apply_surfaces(_gun, 0.18, 4.0)
+	GunVisual._apply_surfaces(_gun, 0.0, 4.0)  # 新品のきれいな状態(傷・擦れは後で wear で足す)
 	for mi in _gun.find_children("*", "MeshInstance3D", true, false):
 		var m := mi as MeshInstance3D
 		for k in m.mesh.get_surface_count():

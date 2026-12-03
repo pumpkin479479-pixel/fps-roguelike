@@ -17,6 +17,7 @@ const SURFACES := {
 	"polymer": [2, Color()],
 	"rubber": [2, Color()],
 	"anodized": [0, Color(0.55, 0.56, 0.6)],
+	"optic": [0, Color(0.5, 0.5, 0.54)],
 }
 
 

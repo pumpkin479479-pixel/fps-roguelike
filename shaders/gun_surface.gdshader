@@ -93,7 +93,8 @@ void fragment() {
 		col *= mix(0.93, 1.05, big);
 		col *= mix(0.97, 1.02, fine);
 		// 曲面(丸い棒など)では法線がなだらかに変わるので、はっきりした角だけを欠けにする
-		float chip = smoothstep(0.45, 0.95, edge) * (0.5 + wear * 0.5);
+		// wear = 0 は新品(欠けなし)。傷み具合は後から wear で足す
+		float chip = smoothstep(0.45, 0.95, edge) * wear;
 		col = mix(col, edge_color, chip);
 		metal = mix(metal, 0.8, chip);
 		rough = mix(rough, 0.3, chip);
