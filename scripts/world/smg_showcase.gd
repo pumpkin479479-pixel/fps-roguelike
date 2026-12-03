@@ -66,7 +66,8 @@ const PROFILES := {
 		"sakura": ["slide", Vector3(-0.0152, -0.003, -0.056), -90.0],
 		"bolt": "slide", "recoil": 0.026, "rpm": 600.0, "dist": 0.7,
 		"names": {
-			"barrel_A": "標準", "barrel_B": "コンペンセイター", "barrel_C": "カービンキット", "barrel_D": "6連銃身",
+			"barrel_A": "標準", "barrel_B": "ロングスライド", "barrel_C": "6連ガトリング",
+			"muzzle_A": "なし", "muzzle_B": "コンペンセイター", "muzzle_C": "サイレンサー",
 			"mag_A": "標準", "mag_B": "ロング", "mag_C": "ドラム",
 			"sight_A": "アイアンサイト", "sight_B": "ミニドット", "sight_C": "小型スコープ",
 			"stock_A": "なし", "stock_B": "折りたたみ",
@@ -80,16 +81,15 @@ const PROFILES := {
 			"slot_barrel": Vector3(0, 0.0, -0.16),
 			"slot_mag": Vector3(0, -0.14, 0.04),
 			"slot_stock": Vector3(0, 0.0, 0.16),
-			"slot_melee": Vector3(0, -0.10, -0.06),
 			"slot_sight": Vector3(0, 0.08, 0.0),
 		},
 		## 撮影する組み合わせ: [ファイル名, 説明, {枠: 候補}, カメラの距離]
 		"builds": [
 			["01_core", "素のコア", {}, 0.62],
-			["02_extend", "伸ばす: コンペンセイター + ミニドット", {"barrel": "B", "sight": "B"}, 0.66],
-			["03_compensate", "補う: カービンキット + ロングマガジン + ストック + スコープ", {"barrel": "C", "mag": "B", "stock": "B", "sight": "C"}, 1.0],
-			["04_extreme", "尖らせる: 6連銃身 + ドラム + ドリル + ストック", {"barrel": "D", "mag": "C", "melee": "C", "stock": "B", "sight": "B"}, 1.05],
-			["05_bayonet", "補う + 銃剣", {"barrel": "C", "mag": "B", "stock": "B", "sight": "B", "melee": "B"}, 1.0],
+			["02_extend", "伸ばす: ロングスライド + 小型スコープ", {"barrel": "B", "sight": "C"}, 0.9],
+			["03_compensate", "補う: コンペンセイター + ロングマガジン + ストック + ミニドット", {"muzzle": "B", "mag": "B", "stock": "B", "sight": "B"}, 0.95],
+			["04_extreme", "尖らせる: 6連ガトリング + ドラム + ドリル + ストック", {"barrel": "C", "mag": "C", "melee": "C", "stock": "B", "sight": "B"}, 1.05],
+			["05_bayonet", "ロングスライド + サイレンサー + 銃剣", {"barrel": "B", "muzzle": "C", "sight": "B", "melee": "B"}, 1.0],
 		],
 	},
 	"core_revolver": {

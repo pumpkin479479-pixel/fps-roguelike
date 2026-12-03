@@ -6,21 +6,24 @@
 構造(glTF / Godot でも同じ名前の木になる):
     core_pistol              … 根
       frame                  … フレーム(グリップ・用心鉄・下のレール・ストックの差し込み口)。動かない
-      slide                  … スライド(照門・照星込み)。撃つたびに後ろへ動く
+      slide                  … スライドの後ろ(照門・排莢口)。撃つたびに後ろへ動く
+        hidewhen_barrel_BC   … スライドの前(標準)。銃身 A のときだけ見える
+        hidewhen_barrel_AC   … スライドの前(ロング)。銃身 B のときだけ見える
         nameplate            … 右側面の銘板(名前の刻印はゲーム側で付ける)
         slot_sight           … サイト枠(スライドと一緒に動く)
-      barrel                 … コアの銃身(排莢口とスライドの先から見える)
+      barrel                 … コアの銃身のフード(排莢口から見える)。銃身の筒は barrel 枠の候補
       trigger                … 引き金(原点 = 回転軸)
       slot_<枠>              … 取り付け位置。子に <枠>_A, <枠>_B … の候補(1つだけ表示)。A が素の状態
-        tip                  … (barrel 枠のみ)弾が出る位置
+        barrel_X の子: slot_muzzle__X(マズル)、slot_melee__X(近接)、front_post_tip__X、ガトリングは spin(回る銃身)
       muzzle / ejection_port / ads_eye / front_post_tip … 位置の目印
 
 枠と候補:
-    barrel  A 標準(ネジ保護キャップ) B コンペンセイター(伸ばす) C カービンキット(補う) D 6連銃身(尖らせる)
+    barrel  A 標準 B ロングスライド(スライドと銃身が伸び、下にハンドガード) C 6連ガトリング(スライドの前と置き換え)
+    muzzle  A なし B コンペンセイター C サイレンサー(どの銃身の先にも付く。core_parts.muzzle_slot)
     mag     A 標準 B ロング(補う) C ドラム(尖らせる)
     sight   A カバー(アイアンサイトのみ) B ミニドット C 小型スコープ
     stock   A なし B 折りたたみブレース
-    melee   A なし B 銃剣 C ドリル
+    melee   A なし B 銃剣 C ドリル(銃身ごとのレールに付く。core_parts.melee_slot)
 
 実行(bpy):      python tools/blender/core_pistol.py --out assets/models/guns/core_pistol.glb --render tools/blender/renders
 座標: Blender の +Y が銃口方向、+Z が上、+X が右。原点はグリップを握る所の上端。単位 m。
@@ -82,36 +85,70 @@ def slide_sec(w, top, ch, bot=SL_Z0):
             (-w / 2 + ch * 1.05, top), (-w / 2 + ch * 0.45, top - ch * 0.35), (-w / 2, top - ch), (-w / 2, bot)]
 
 
-# 前端は下を斜めに落とし(4mm)、上も少し下げて締める
-slide = g.loft("slide_body", [ring_xz(SL_Y0, slide_sec(SL_W, SL_TOP, SL_CH)),
-                              ring_xz(SL_Y1 - 0.016, slide_sec(SL_W, SL_TOP, SL_CH)),
-                              ring_xz(SL_Y1, slide_sec(SL_W - 0.003, SL_TOP - 0.004, SL_CH + 0.002, bot=SL_Z0 + 0.0045))],
-                 "paint", smooth_angle=20)
-g.bevel(slide, 0.0028, 3, angle=30)
+SL_SPLIT = 0.056                   # スライドの前後の分かれ目。前は銃身の候補ごとに変わる(標準 / ロング / なし)
+
+
+def slide_piece(name, y0, y1, taper=True):
+    """スライドの一部(y0〜y1)。taper なら前端の下を斜めに落とし(4mm)、上も少し下げて締める。"""
+    rings = [ring_xz(y0, slide_sec(SL_W, SL_TOP, SL_CH))]
+    if taper:
+        rings += [ring_xz(y1 - 0.016, slide_sec(SL_W, SL_TOP, SL_CH)),
+                  ring_xz(y1, slide_sec(SL_W - 0.003, SL_TOP - 0.004, SL_CH + 0.002, bot=SL_Z0 + 0.0045))]
+    else:
+        rings.append(ring_xz(y1, slide_sec(SL_W, SL_TOP, SL_CH)))
+    o = g.loft(name, rings, "paint", smooth_angle=20)
+    g.bevel(o, 0.0028, 3, angle=30)
+    return o
+
+
+def serrations(y0, n, h, cs):
+    for sx in (1, -1):
+        for i in range(n):
+            y = y0 + i * 0.0055
+            cs.append(slot_x(y - 0.0012, y + 0.0012, 0.030, h, x=sx * SL_W / 2, depth=0.004))
+
+
+# 後ろ(コアの一部。排莢口・照門・銘板)
+slide = slide_piece("slide_body", SL_Y0, SL_SPLIT, taper=False)
 cs = [g.box("c", (0.004, 0.030, SL_TOP), (0.022, 0.040, 0.020), "recess"),             # 排莢口(右上)
-      g.box("c", (0, -0.030, SL_TOP), (0.0225, 0.0335, 0.003), "recess"),              # サイトの台の窪み
-      disk_cut_y(SL_Y1 - 0.012, SL_Y1 + 0.01, 0.0075, BORE_Z)]                         # 銃身の通る穴
-for sx in (1, -1):
-    for i in range(5):    # 後ろの滑り止め溝
-        y = -0.066 + i * 0.0055
-        cs.append(slot_x(y - 0.0012, y + 0.0012, 0.030, 0.022, x=sx * SL_W / 2, depth=0.004))
-    for i in range(3):    # 前の滑り止め溝
-        y = 0.094 + i * 0.0055
-        cs.append(slot_x(y - 0.0012, y + 0.0012, 0.030, 0.020, x=sx * SL_W / 2, depth=0.004))
-    cs.append(slot_x(0.056, 0.088, 0.024, 0.007, x=sx * SL_W / 2, depth=0.003, mat="paint"))   # 前の浅い肉抜き
-cs.append(slot_x(-0.037, 0.005, 0.028, 0.011, x=-SL_W / 2, depth=0.003, mat="paint"))         # 左の浅いパネル
-cs.append(slot_x(-0.037, 0.005, 0.028, 0.011, x=SL_W / 2, depth=0.003, mat="paint"))          # 右の銘板の窪み
+      g.box("c", (0, -0.030, SL_TOP), (0.0225, 0.0335, 0.003), "recess")]              # サイトの台の窪み
+serrations(-0.066, 5, 0.022, cs)                                                          # 後ろの滑り止め溝
+cs.append(slot_x(-0.037, 0.005, 0.028, 0.011, x=-SL_W / 2, depth=0.003, mat="paint"))   # 左の浅いパネル
+cs.append(slot_x(-0.037, 0.005, 0.028, 0.011, x=SL_W / 2, depth=0.003, mat="paint"))    # 右の銘板の窪み
 cut(slide, cutters(cs))
 g.bevel(slide, 0.0006, 2, angle=50)
 # 照門(後ろ): 台 + U 字の切り欠き
 rs = g.box("rear_sight", (0, -0.062, SL_TOP + 0.0035), (0.024, 0.010, 0.008), "anodized", bevel=0.0012)
 cut(rs, cutters([g.box("c", (0, -0.062, SL_TOP + 0.0085), (0.0045, 0.02, 0.008), "recess")]))
 rs_dots = [g.box("rs_dot", (sx * 0.0055, -0.0568, SL_TOP + 0.0055), (0.0022, 0.0006, 0.0022), "plate") for sx in (1, -1)]
-# 照星(前): 細い柱 + 後ろ面のオレンジの目印
-fs = g.box("front_sight", (0, 0.114, SL_TOP + 0.003), (0.0045, 0.007, 0.008), "anodized", bevel=0.0008)
-fs_dot = g.box("fs_dot", (0, 0.1104, SL_TOP + 0.0045), (0.0032, 0.0008, 0.0032), "sight_orange")
-slide = g.join("slide", [slide, rs, fs, fs_dot] + rs_dots)
+slide = g.join("slide", [slide, rs] + rs_dots)
 g.set_pivot(slide, (0, SL_Y0, BORE_Z))
+
+
+def front_sight(y):
+    """照星(細い柱 + 後ろ面のオレンジの目印)。y: 柱の中心。"""
+    return [g.box("front_sight", (0, y, SL_TOP + 0.003), (0.0045, 0.007, 0.008), "anodized", bevel=0.0008),
+            g.box("fs_dot", (0, y - 0.0036, SL_TOP + 0.0045), (0.0032, 0.0008, 0.0032), "sight_orange")]
+
+
+def slide_front(name, y1, windows):
+    """スライドの前(銃口の穴、前の滑り止め溝、肉抜き)。windows: 側面の肉抜きの (y0, y1) の並び。"""
+    o = slide_piece(name, SL_SPLIT, y1)
+    cs = [disk_cut_y(y1 - 0.012, y1 + 0.01, 0.0075, BORE_Z)]
+    serrations(y1 - 0.030, 3, 0.020, cs)
+    for (w0, w1) in windows:
+        for sx in (1, -1):
+            cs.append(slot_x(w0, w1, 0.024, 0.007, x=sx * SL_W / 2, depth=0.003, mat="paint"))
+    cut(o, cutters(cs))
+    g.bevel(o, 0.0006, 2, angle=50)
+    return o
+
+
+# 前(標準): 銃身が A のときだけ見える(hidewhen_barrel_BC)。スライドの子なので一緒に動く
+sf_std = g.join("slide_front_std", [slide_front("sf", SL_Y1, [(0.060, 0.088)])] + front_sight(0.114))
+sf_std_h = g.empty("hidewhen_barrel_BC", (0, SL_SPLIT, BORE_Z))
+g.attach(sf_std, sf_std_h)
+g.attach(sf_std_h, slide)
 
 # 銘板: スライド右側面の窪みにはめる金属の板
 NP_Y0, NP_Y1, NP_Z, NP_H = -0.036, 0.004, 0.028, 0.0095
@@ -125,11 +162,16 @@ nameplate = g.join("nameplate", [nameplate] + np_screws)
 g.set_pivot(nameplate, (SL_W / 2 + 0.0003, (NP_Y0 + NP_Y1) / 2, NP_Z))
 
 # ======================= コアの銃身 =======================
-hood = g.box("barrel_hood", (0.0, 0.030, 0.0395), (0.017, 0.040, 0.012), "steel_bright", bevel=0.0012)
-b_tube = g.tube_y("barrel_tube", -0.010, BARREL_TIP - 0.004, 0.0068, "steel", z=BORE_Z, segments=28)
-b_crown = hollow_tube_y("barrel_crown", BARREL_TIP - 0.006, BARREL_TIP, 0.0068, 0.0046, "steel", z=BORE_Z, segments=28)
-b_bore = g.tube_y("barrel_bore", BARREL_TIP - 0.006, BARREL_TIP - 0.005, 0.0047, "recess", z=BORE_Z, segments=20)
-barrel = g.join("barrel", [hood, b_tube, b_crown, b_bore])
+# 排莢口から見えるフードだけがコア。銃身の筒は銃身の候補ごとに長さが変わる
+barrel = g.box("barrel_hood", (0.0, 0.030, 0.0395), (0.017, 0.040, 0.012), "steel_bright", bevel=0.0012)
+barrel.name = "barrel"
+
+
+def barrel_tube(y1):
+    t = g.tube_y("barrel_tube", -0.010, y1 - 0.004, 0.0068, "steel", z=BORE_Z, segments=28)
+    crown = hollow_tube_y("barrel_crown", y1 - 0.006, y1, 0.0068, 0.0046, "steel", z=BORE_Z, segments=28)
+    bore = g.tube_y("barrel_bore", y1 - 0.006, y1 - 0.005, 0.0047, "recess", z=BORE_Z, segments=20)
+    return [t, crown, bore]
 
 # ======================= フレーム =======================
 frame_body = g.prism("frame_body", [
@@ -206,11 +248,10 @@ fixed = [frame, slide, barrel, trigger]
 # ======================= 差し替えパーツ =======================
 SIGHT_P = (0, -0.030, SL_TOP - 0.0015)
 SLOTS = {
-    "barrel": (0, BARREL_TIP, BORE_Z),
+    "barrel": (0, 0.0, BORE_Z),
     "mag": (0, GRIP_BOTTOM[0], GRIP_BOTTOM[1]),
     "sight": SIGHT_P,
     "stock": STOCK_P,
-    "melee": (0, 0.096, RAIL_BOT),
 }
 variants = {k: [] for k in SLOTS}
 
@@ -230,121 +271,76 @@ def add_empty(slot, label):
     return e
 
 
-def tip(obj, y):
-    t = g.empty("tip", (0, y, BORE_Z))
-    g.attach(t, obj)
-
-
+mark = cp.mark
 by = BARREL_TIP
 
+# ---- 銃身 A: 標準(コアの銃身。スライドの前は hidewhen で出す)
+bA = add_variant("barrel", g.join("barrel_tmp", barrel_tube(by)), "A")
+mark(bA, "front_post_tip__A", (0, 0.114, SL_TOP + 0.007))
+cp.muzzle_slot(bA, "A", by, [(BORE_Z, 0.0068)])
+cp.melee_slot(bA, "A", 0.121, RAIL_TOP)
 
-def frame_mount(y_front, z_top):
-    """大きな銃身パーツをフレームで支える黒い金具: ダストカバーを左右からはさむ板 + フレームの前の台。"""
-    parts = []
-    for sx in (1, -1):
-        pl = g.box("fm_plate", (sx * (FR_W / 2 + 0.0013), 0.110, (RAIL_TOP - 0.002 + SL_Z0 - 0.0015) / 2),
-                   (0.0026, 0.026, SL_Z0 - 0.0015 - RAIL_TOP + 0.002), "anodized", bevel=0.0008)
-        parts.append(pl)
-        parts += [g.tube_x("fm_screw", (sx * (FR_W / 2 + 0.0028), yy, 0.004), 0.0012, 0.0017, "steel_worn", segments=12)
-                  for yy in (0.102, 0.118)]
-    blk = g.box("fm_block", (0, (0.1215 + y_front) / 2, (RAIL_BOT + z_top) / 2), (0.031, y_front - 0.1215, z_top - RAIL_BOT),
-                "anodized", bevel=0.0018)
-    parts.append(blk)
-    return parts
+# ---- 銃身 B: ロングスライド・カービン(伸ばす/補う)。スライドと銃身がそのまま前へ伸び、フレームの下にハンドガードが続く
+LS1 = 0.232                                  # 長いスライドの前端
+LB1 = LS1 + 0.005                            # 銃身の先
+sf_long = g.join("slide_front_long", [slide_front("sf", LS1, [(0.060, 0.088), (0.100, 0.128), (0.140, 0.168), (0.180, 0.196)])]
+                 + front_sight(LS1 - 0.010))
+for i in range(4):   # 上の肉抜き(銃身が見える)
+    cut(sf_long, cutters([g.box("c", (0, 0.104 + i * 0.026, SL_TOP), (0.010, 0.014, 0.010), "recess")]))
+sf_long_h = g.empty("hidewhen_barrel_AC", (0, SL_SPLIT, BORE_Z))
+g.attach(sf_long, sf_long_h)
+g.attach(sf_long_h, slide)
+HG0, HG1 = 0.118, LS1 - 0.012
+hg_sec = [(FR_W / 2, SL_Z0 + 0.0005), (FR_W / 2, RAIL_TOP + 0.004), (FR_W / 2 - 0.004, RAIL_TOP + 0.0005),
+          (-FR_W / 2 + 0.004, RAIL_TOP + 0.0005), (-FR_W / 2, RAIL_TOP + 0.004), (-FR_W / 2, SL_Z0 + 0.0005)]
+hg = g.loft("lc_handguard", [ring_xz(HG0, hg_sec), ring_xz(HG1 - 0.006, hg_sec),
+                             ring_xz(HG1, [(x * 0.9, z + (0.002 if z < 0 else 0)) for (x, z) in hg_sec])], "polymer", smooth_angle=20)
+g.bevel(hg, 0.0022, 3, angle=30)
+cut(hg, cutters([slot_x(HG0 + 0.012 + i * 0.024, HG0 + 0.028 + i * 0.024, 0.003, 0.006, x=sx * FR_W / 2, depth=0.003, mat="polymer")
+                 for sx in (1, -1) for i in range(4)]))
+g.bevel(hg, 0.0006, 2, angle=50)
+hg_rail = rail("lc_rail", HG0 + 0.004, HG1 - 0.004, 0.0, mat="polymer")
+flip_down(hg_rail, RAIL_TOP + 0.0004)
+hg_pins = [pin(sx * (FR_W / 2 + 0.0002), HG0 + 0.006, 0.004, r=0.0020) for sx in (1, -1)]
+bB = add_variant("barrel", g.join("barrel_tmp", barrel_tube(LB1) + [hg, hg_rail] + hg_pins), "B")
+mark(bB, "front_post_tip__B", (0, LS1 - 0.010, SL_TOP + 0.007))
+cp.muzzle_slot(bB, "B", LB1, [(BORE_Z, 0.0068)])
+cp.melee_slot(bB, "B", HG1 - 0.004, RAIL_TOP)
 
-
-# ---- 銃身 A: 標準(ネジ山の保護キャップ)
-cap = g.tube_y("cap", by - 0.001, by + 0.006, 0.0074, "anodized", z=BORE_Z, segments=28)
-cut(cap, cutters([disk_cut_y(by + 0.004, by + 0.010, 0.0046, BORE_Z)]))
-g.bevel(cap, 0.0006, 2)
-cap_k = knurl_ring("cap_k", (0, by + 0.0025, BORE_Z), "y", 0.0074, 0.004, "anodized", n=18)
-bA = add_variant("barrel", g.join("barrel_tmp", [cap] + cap_k), "A")
-tip(bA, by + 0.006)
-
-# ---- 銃身 B: コンペンセイター(スライドと同じ断面の箱。上に逃がし穴)。軽さを保ったまま反動を抑える
-cy0, cy1 = by + 0.0015, by + 0.034
-cmp_sec = [(0.0130, 0.0235), (0.0130, 0.039), (0.0070, 0.0445), (-0.0070, 0.0445), (-0.0130, 0.039), (-0.0130, 0.0235),
-           (-0.0070, 0.0185), (0.0070, 0.0185)]
-cmp = g.loft("comp", [ring_xz(cy0, cmp_sec), ring_xz(cy1 - 0.006, cmp_sec),
-                      ring_xz(cy1, [(x * 0.9, BORE_Z + (z - BORE_Z) * 0.85) for (x, z) in cmp_sec])], "anodized", smooth_angle=20)
-g.bevel(cmp, 0.0022, 3, angle=30)
-cs = [disk_cut_y(cy0 - 0.01, cy1 + 0.01, 0.0050, BORE_Z)]
-for i in range(2):
-    cs.append(g.box("c", (0, cy0 + 0.010 + i * 0.011, 0.046), (0.012, 0.0055, 0.024), "recess"))   # 上の逃がし穴
-for sx in (1, -1):
-    cs.append(slot_x(cy0 + 0.006, cy1 - 0.008, BORE_Z, 0.005, x=sx * 0.0130, depth=0.003, mat="anodized"))
-cut(cmp, cutters(cs))
-g.bevel(cmp, 0.0005, 2, angle=50)
-cmp_screws = [g.tube_x("cmp_screw", (sx * 0.0132, cy0 + 0.0045, BORE_Z + 0.006), 0.0012, 0.0014, "steel_worn", segments=12) for sx in (1, -1)]
-cmp_ring = g.tube_y("cmp_ring", by - 0.001, cy0 + 0.001, 0.0090, "steel_bright", z=BORE_Z, segments=28)   # 銃身との境目の輪
-bB = add_variant("barrel", g.join("barrel_tmp", [cmp, cmp_ring] + cmp_screws), "B")
-tip(bB, cy1)
-
-# ---- 銃身 C: カービンキット(長い銃身 + 角形のハンドガード + 上のレール)。中距離の弱さを補う
-KY0, KY1 = by + 0.010, by + 0.145
-KS = 0.036
-kit_collar = g.tube_y("kit_collar", by - 0.001, KY0 + 0.002, 0.0115, "anodized", z=BORE_Z, segments=32)
-g.bevel(kit_collar, 0.0008, 2)
-kit_barrel = g.tube_y("kit_barrel", by, KY1 + 0.030, 0.0068, "steel", z=BORE_Z, segments=28)
-kch = 0.008
-k_sec = [(KS / 2, BORE_Z - KS / 2 + kch), (KS / 2, BORE_Z + KS / 2 - kch), (KS / 2 - kch, BORE_Z + KS / 2),
-         (-KS / 2 + kch, BORE_Z + KS / 2), (-KS / 2, BORE_Z + KS / 2 - kch), (-KS / 2, BORE_Z - KS / 2 + kch),
-         (-KS / 2 + kch, BORE_Z - KS / 2), (KS / 2 - kch, BORE_Z - KS / 2)]
-kit_hg = g.loft("kit_hg", [ring_xz(KY0, k_sec), ring_xz(KY1, k_sec)], "paint", smooth_angle=20)
-g.bevel(kit_hg, 0.0025, 3, angle=30)
-cs = [disk_cut_y(KY0 - 0.01, KY1 + 0.01, 0.0110, BORE_Z)]     # 中を抜く(先から銃身が見える)
-for sx in (1, -1):
-    for i in range(4):                                        # M-LOK 風の長穴(側面)
-        yc = KY0 + 0.022 + i * 0.030
-        cs.append(slot_x(yc - 0.0095, yc + 0.0095, BORE_Z, 0.0065, x=sx * KS / 2, depth=0.008))
-for i in range(4):                                            # 下面の長穴
-    yc = KY0 + 0.022 + i * 0.030
-    cs.append(g.loft("c", [g.ring((0, yc, BORE_Z - KS / 2 - 0.004), (1, 0, 0), (0, 1, 0), RR(0.0065, 0.019, 0.0032, 4)),
-                           g.ring((0, yc, BORE_Z - KS / 2 + 0.004), (1, 0, 0), (0, 1, 0), RR(0.0065, 0.019, 0.0032, 4))], "recess"))
-cut(kit_hg, cutters(cs))
-g.bevel(kit_hg, 0.0006, 2, angle=50)
-kit_rail = rail("kit_rail", KY0 + 0.004, KY1 - 0.002, BORE_Z + KS / 2 - 0.0003, mat="anodized")
-kit_fs = g.box("kit_fs", (0, KY1 - 0.010, BORE_Z + KS / 2 + 0.012), (0.004, 0.006, 0.014), "anodized", bevel=0.0008)
-kit_fs_base = g.box("kit_fs_base", (0, KY1 - 0.010, BORE_Z + KS / 2 + 0.0055), (0.020, 0.014, 0.006), "anodized", bevel=0.0012)
-kit_fs_dot = g.box("kit_fs_dot", (0, KY1 - 0.0132, BORE_Z + KS / 2 + 0.016), (0.003, 0.0008, 0.003), "sight_orange")
-# 先の小さなマズルブレーキ
-mb_y0, mb_y1 = KY1 + 0.024, KY1 + 0.050
-kit_brake = g.tube_y("kit_brake", mb_y0, mb_y1, 0.0105, "anodized", z=BORE_Z, segments=32)
-cut(kit_brake, cutters([disk_cut_y(mb_y0 - 0.01, mb_y1 + 0.01, 0.0050, BORE_Z)]
-                       + [g.box("c", (0, mb_y0 + 0.008 + i * 0.010, BORE_Z), (0.030, 0.0045, 0.010), "recess") for i in range(2)]))
-g.bevel(kit_brake, 0.0007, 2)
-kit_pins = [pin(sx * (KS / 2 + 0.0003), KY0 + 0.007, BORE_Z, r=0.0022) for sx in (1, -1)]
-bC = add_variant("barrel", g.join("barrel_tmp", [kit_collar, kit_barrel, kit_hg, kit_rail, kit_fs, kit_fs_base, kit_fs_dot, kit_brake]
-                                  + kit_pins + frame_mount(KY0 + 0.012, 0.019)), "C")
-tip(bC, mb_y1)
-
-# ---- 銃身 D: 6連の回転銃身(ガトリング)。コアの何倍も大きい「尖らせ」パーツ
-GY0 = by + 0.012
-G_R = 0.0195            # 銃身を並べる半径
-g_house = g.tube_y("g_house", GY0, GY0 + 0.040, 0.034, "paint", z=BORE_Z, segments=40)
-g.bevel(g_house, 0.0025, 3, angle=35)
-g_house_ring = g.tube_y("g_house_ring", GY0 + 0.040, GY0 + 0.048, 0.031, "anodized", z=BORE_Z, segments=40)
-g.bevel(g_house_ring, 0.0010, 2)
-g_collar = g.tube_y("g_collar", by - 0.001, GY0 + 0.002, 0.0150, "anodized", z=BORE_Z, segments=32)   # 銃身とつなぐ黒い輪
-g.bevel(g_collar, 0.0008, 2)
-g_parts = [g_house, g_house_ring, g_collar] + frame_mount(GY0 + 0.010, -0.001)
+# ---- 銃身 C: 6連ガトリング(尖らせる)。スライドの前がなくなり、フレームの前に回転部の箱。6本の銃身が回る(spin)
+GY0, GY1 = 0.098, 0.300
+G_R, G_BR = 0.0150, 0.0050
+gh = g.loft("g_house", [g.ring_y(y, BORE_Z, circle(r, 48)) for (y, r) in
+                        ((SL_SPLIT + 0.001, 0.016), (SL_SPLIT + 0.007, 0.0245), (GY0 - 0.006, 0.0245), (GY0, 0.0215))],
+            "paint", smooth_angle=35)
+cut(gh, cutters([g.box("c", (0, SL_SPLIT + 0.016 + i * 0.007, BORE_Z + 0.0245), (0.032, 0.0030, 0.010), "recess") for i in range(3)]))
+g.bevel(gh, 0.0008, 2, angle=50)
+g_ring = g.tube_y("g_house_ring", GY0 - 0.001, GY0 + 0.004, 0.0200, "anodized", z=BORE_Z, segments=40)
+g_motor = g.box("g_motor", (0.0245, SL_SPLIT + 0.022, BORE_Z - 0.008), (0.012, 0.028, 0.020), "anodized", bevel=0.0025)
+g_brace = g.box("g_brace", (0, (0.122 + 0.180) / 2, 0.004), (0.010, 0.180 - 0.122, 0.010), "anodized", bevel=0.002)
+g_bearing = hollow_tube_y("g_bearing", 0.176, 0.188, 0.0215, 0.0192, "paint", z=BORE_Z, segments=48)
+g.bevel(g_bearing, 0.0008, 2)
+g_fs = g.box("g_fs", (0, GY0 - 0.004, BORE_Z + 0.0245 + 0.004), (0.004, 0.006, 0.009), "anodized", bevel=0.0008)
+bC = add_variant("barrel", g.join("barrel_tmp", [gh, g_ring, g_motor, g_brace, g_bearing, g_fs]), "C")
+spin_parts = [g.tube_y("g_axle", GY0, GY1 - 0.004, 0.0040, "steel_bright", z=BORE_Z, segments=16)]
 for k in range(6):
     a = math.tau * k / 6 + math.pi / 6
     bx, bz = math.cos(a) * G_R, BORE_Z + math.sin(a) * G_R
-    g_parts.append(g.tube_y("g_barrel", GY0 + 0.044, GY0 + 0.222, 0.0062, "steel", x=bx, z=bz, segments=20))
-    g_parts.append(hollow_tube_y("g_muzzle", GY0 + 0.222, GY0 + 0.230, 0.0066, 0.0038, "steel", x=bx, z=bz, segments=20))
-    g_parts.append(g.tube_y("g_bore", GY0 + 0.223, GY0 + 0.224, 0.0039, "recess", x=bx, z=bz, segments=12))
-for (yy, ln) in ((GY0 + 0.118, 0.010), (GY0 + 0.198, 0.014)):     # 銃身を束ねる輪
-    rr = g.tube_y("g_clamp", yy, yy + ln, 0.0285, "paint", z=BORE_Z, segments=40)
-    g.bevel(rr, 0.0018, 2)
-    g_parts.append(rr)
-g_parts.append(g.tube_y("g_axle", GY0 + 0.040, GY0 + 0.226, 0.0055, "steel_bright", z=BORE_Z, segments=20))
-g_motor = g.box("g_motor", (0.031, GY0 + 0.022, BORE_Z - 0.010), (0.016, 0.034, 0.026), "paint", bevel=0.003)
-g_motor_cap = g.box("g_motor_cap", (0.039, GY0 + 0.022, BORE_Z - 0.010), (0.004, 0.026, 0.018), "anodized", bevel=0.0012)
-g_vents = [g.box("g_vent", (0.0, GY0 + 0.010 + i * 0.008, BORE_Z + 0.0345), (0.030, 0.003, 0.002), "anodized", bevel=0.0006)
-           for i in range(3)]
-bD = add_variant("barrel", g.join("barrel_tmp", g_parts + [g_motor, g_motor_cap] + g_vents), "D")
-tip(bD, GY0 + 0.230)
+    t = g.tube_y("g_barrel", GY0, GY1, G_BR, "steel", x=bx, z=bz, segments=20)
+    cut(t, cutters([disk_cut_y(GY1 - 0.008, GY1 + 0.01, 0.0030, bz, x=bx, n=16)]))
+    spin_parts.append(t)
+for (yy, ln, mat) in ((0.140, 0.008, "anodized"), (0.230, 0.008, "anodized"), (GY1 - 0.012, 0.008, "paint")):
+    disc = g.tube_y("g_clamp", yy, yy + ln, 0.0212, mat, z=BORE_Z, segments=48)
+    cut(disc, cutters([disk_cut_y(yy - 0.01, yy + 0.02, G_BR + 0.0002, BORE_Z + math.sin(math.tau * k / 6 + math.pi / 6) * G_R,
+                                  x=math.cos(math.tau * k / 6 + math.pi / 6) * G_R, n=16) for k in range(6)]))
+    g.bevel(disc, 0.0007, 2)
+    spin_parts.append(disc)
+spin = g.join("spin", spin_parts)
+g.set_pivot(spin, (0, GY0, BORE_Z))
+g.attach(spin, bC)
+mark(bC, "front_post_tip__C", (0, GY0 - 0.004, BORE_Z + 0.0245 + 0.0085))
+cp.muzzle_slot(bC, "C", GY1, [(BORE_Z, 0.0212)])
+cp.melee_slot(bC, "C", 0.121, RAIL_TOP)
 
 # ---- マガジン(グリップの下端から下へ)。グリップの傾きに沿わせる
 my, mz = GRIP_BOTTOM
@@ -409,16 +405,16 @@ add_variant("sight", g.join("sight_tmp", [cov] + cov_s), "A")
 sight_b, RD_Z = cp.minidot(sy0, sz0, plug=(0.0215, 0.0330, 0.0015))
 add_variant("sight", sight_b, "B")
 # C: 小型スコープ(共通パーツ)
-add_variant("sight", cp.scope(sy0, sz0)[0], "C")
+sc_obj, SC_Z = cp.scope(sy0, sz0)
+add_variant("sight", sc_obj, "C")
+mark(variants["sight"][0], "ads_eye__A", (0, -0.062 - 0.030, SL_TOP + 0.0075))
+mark(variants["sight"][1], "ads_eye__B", (0, sy0 - 0.012, RD_Z))
+mark(variants["sight"][2], "ads_eye__C", (0, sy0 - 0.040 - 0.020 - 0.030, SC_Z))
 
 # ---- ストック(グリップ背面の差し込み口)
 add_empty("stock", "A")
 add_variant("stock", cp.brace_stock(STOCK_P[1], STOCK_P[2]), "B")
 
-# ---- 近接(下のレール。前端 y=0.121)
-add_empty("melee", "A")
-add_variant("melee", cp.bayonet(0.121, RAIL_TOP, RAIL_BOT), "B")
-add_variant("melee", cp.drill(0.121, RAIL_TOP, RAIL_BOT), "C")
 
 # ======================= まとめる =======================
 root = g.empty("core_pistol", (0, 0, 0))
