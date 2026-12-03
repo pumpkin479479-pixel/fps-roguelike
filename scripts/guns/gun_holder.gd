@@ -77,6 +77,11 @@ func _ready() -> void:
 	position = HIP_POS
 
 
+## 手元に表示中の銃のモデル
+func view() -> Node3D:
+	return _view
+
+
 func gun() -> GunInstance:
 	return slots[current] if current < slots.size() else null
 
@@ -149,7 +154,8 @@ func _equip() -> void:
 	# モデルに照準点(ads_eye)があれば、構えたときに照準線が画面中央に来るよう位置を決める
 	# サイトの候補の中に目の位置があればそちらを優先(サイトごとに高さが違う)
 	var eye := GunParts.find_active(_view, "ads_eye")
-	var post := GunParts.find_active(_view, "front_post_tip")
+	# 照星で傾きを合わせるのはアイアンサイトのときだけ(光学サイトは銃身と平行に見る)
+	var post := GunParts.find_active(_view, "front_post_tip") if not g.parts.has("sight") else null
 	_ads_pitch = 0.0
 	if eye:
 		var inv := _view.global_transform.affine_inverse()
@@ -360,10 +366,10 @@ func _fire(g: GunInstance) -> void:
 		var end := _bm.hitscan(origin, fwd, 200.0, g.damage, g.pierce)
 		Beam.spawn(get_tree().current_scene, muzzle, end, t.bullet_color)
 	else:
-		# 複数の銃身: 銃口の上下に少しずらして出す
+		# 複数の銃身(2連キャノンは上下2段): 弾の出る点(上の銃身)から下へずらして出す
 		var up := cam.global_basis.y
 		for b in barrels:
-			var off := up * (0.06 * (b - (barrels - 1) * 0.5))
+			var off := -up * (0.033 * b)
 			for _p in g.pellets:
 				var dir := _spread_dir(base_dir, spread)
 				_bm.spawn(muzzle + off, dir * g.bullet_speed, BulletManager.Team.PLAYER, g.damage, g.bullet_life,

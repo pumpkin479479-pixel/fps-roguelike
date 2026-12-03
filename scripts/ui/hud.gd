@@ -21,6 +21,8 @@ var _pickup: Label
 var _cross: Control
 var _hurt: ColorRect
 var _hurt_a := 0.0
+var _toast: Label
+var _toast_t := 0.0
 
 
 func setup(p: Player, bm: BulletManager, range_node: Node) -> void:
@@ -37,6 +39,8 @@ func _ready() -> void:
 	_gun = _label(Vector2.ZERO, 19)
 	_gun.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_pickup = _label(Vector2.ZERO, 18)
+	_toast = _label(Vector2.ZERO, 24)
+	_toast.modulate = Color(1, 0.9, 0.5)
 
 	_hurt = ColorRect.new()
 	_hurt.color = Color(1, 0, 0, 0)
@@ -60,6 +64,12 @@ func _label(pos: Vector2, size: int) -> Label:
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(l)
 	return l
+
+
+## 画面中央の上に一言出す(分解で得たパーツなど)
+func toast(text: String) -> void:
+	_toast.text = text
+	_toast_t = 2.5
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -103,7 +113,11 @@ func _process(dt: float) -> void:
 	var p: GunPickup = _range.call("looked_pickup")
 	if p:
 		var lines := p.gun.stat_lines()
-		_pickup.text = "[E] 拾う: %s\n%s" % [p.gun.display_name(), "\n".join(lines)]
+		var parts := PackedStringArray()
+		for slot in p.gun.parts:
+			parts.append(GunParts.get_part(p.gun.parts[slot]).name)
+		_pickup.text = "[E] 拾う  [X] 分解: %s\n%s%s" % [p.gun.display_name(), "\n".join(lines),
+			("\nパーツ: " + " / ".join(parts)) if not parts.is_empty() else ""]
 		_pickup.modulate = GunInstance.RARITY_COLORS[p.gun.rarity]
 	else:
 		_pickup.text = ""
@@ -115,6 +129,10 @@ func _process(dt: float) -> void:
 	_gun.reset_size()
 	_gun.position = vp - _gun.size - Vector2(16, 16)
 	_pickup.position = vp * 0.5 + Vector2(40, 30)
+	_toast_t -= dt
+	_toast.visible = _toast_t > 0.0
+	_toast.reset_size()
+	_toast.position = Vector2((vp.x - _toast.size.x) * 0.5, vp.y * 0.22)
 	_cross.position = vp * 0.5
 
 	_hurt_a = maxf(0.0, _hurt_a - dt)
