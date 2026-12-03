@@ -81,6 +81,7 @@ const PROFILES := {
 			"slot_mag": Vector3(0, -0.14, 0.04),
 			"slot_stock": Vector3(0, 0.0, 0.16),
 			"slot_melee": Vector3(0, -0.10, -0.06),
+			"slot_sight": Vector3(0, 0.08, 0.0),
 		},
 		## 撮影する組み合わせ: [ファイル名, 説明, {枠: 候補}, カメラの距離]
 		"builds": [
@@ -239,9 +240,10 @@ func _load_gun(path: String) -> void:
 				_plastic_mats.append(sm)
 	# 分解図で動かす部品(固定部品と枠)
 	var root := _gun.get_child(0) as Node3D if _gun.get_child_count() == 1 else _gun
-	for c in root.get_children():
-		if c is Node3D and _p["explode"].has(String(c.name)):
-			_parts[String(c.name)] = [c, (c as Node3D).position]
+	for k in _p["explode"]:
+		var c := root.find_child(String(k), true, false) as Node3D   # 部品の中の枠(スライドの上のサイトなど)も対象
+		if c:
+			_parts[String(k)] = [c, c.position]
 	# 枠は部品の中にあってもよい(スライドの上のサイト枠など)
 	for c in _gun.find_children("slot_*", "Node3D", true, false):
 		var key := String(c.name).trim_prefix("slot_")
@@ -774,6 +776,7 @@ func _run_build_shots(dir: String) -> void:
 		await _save(dir + "/" + String(b[0]) + ".png")
 	var ext: Array = _p["builds"][3]
 	_apply_build(ext[2])
+	_sub.text = String(ext[1])
 	_dist = float(ext[3])
 	_yaw = deg_to_rad(155.0)
 	_pitch = 0.3
@@ -782,6 +785,7 @@ func _run_build_shots(dir: String) -> void:
 	await _save(dir + "/06_extreme_left_rear.png")
 	_yaw = deg_to_rad(18.0)
 	_pitch = 0.22
+	_dist = float(ext[3]) * 1.12   # 分解するとドラムが下へ出るので少し引く
 	_set_view(1)
 	await _wait(1.2)
 	await _save(dir + "/07_extreme_exploded.png")
