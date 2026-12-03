@@ -93,11 +93,12 @@ const PROFILES := {
 		],
 	},
 	"core_revolver": {
-		"title": "HOUND", "sub": "コア: ハウンド(リボルバー .357)", "engrave": "HOUND  .357", "engrave_px": 0.000052,
-		"sakura": ["barrel", Vector3(-0.0089, 0.031, -0.135), -90.0],
+		"title": "HOUND", "sub": "コア: ハウンド(リボルバー .357)", "engrave": "HOUND  .357", "engrave_px": 0.000040,
+		"sakura": ["frame", Vector3(-0.0137, 0.041, 0.007), -90.0],
 		"bolt": "", "spin": "cylinder", "recoil": 0.0, "rpm": 240.0, "dist": 0.7,
 		"names": {
-			"barrel_A": "なし", "barrel_B": "ハンターバレル", "barrel_C": "マグナポート", "barrel_D": "2連ハンドキャノン",
+			"barrel_A": "標準", "barrel_B": "ハンターバレル", "barrel_C": "2連ハンドキャノン", "barrel_D": "ハンドガトリング",
+			"muzzle_A": "なし", "muzzle_B": "コンペンセイター", "muzzle_C": "サイレンサー",
 			"mag_A": "なし", "mag_B": "スピードローダー",
 			"sight_A": "アイアンサイト", "sight_B": "ミニドット", "sight_C": "スカウトスコープ",
 			"stock_A": "なし", "stock_B": "折りたたみ",
@@ -105,23 +106,21 @@ const PROFILES := {
 		},
 		"explode": {
 			"frame": Vector3(0, -0.01, 0),
-			"barrel": Vector3(0, 0.03, -0.10),
 			"grip": Vector3(0, -0.06, 0.04),
 			"crane": Vector3(-0.09, -0.01, 0),
 			"hammer": Vector3(0, 0.05, 0.03),
 			"trigger": Vector3(0, -0.06, 0),
-			"slot_barrel": Vector3(0, 0.02, -0.22),
+			"slot_barrel": Vector3(0, 0.02, -0.16),
 			"slot_mag": Vector3(-0.08, -0.03, 0),
 			"slot_sight": Vector3(0, 0.08, 0.0),
 			"slot_stock": Vector3(0, 0.0, 0.16),
-			"slot_melee": Vector3(0, -0.10, -0.12),
 		},
 		"builds": [
-			["01_core", "素のコア", {}, 0.62],
+			["01_core", "素のコア(標準銃身)", {}, 0.62],
 			["02_extend", "伸ばす: ハンターバレル + スカウトスコープ", {"barrel": "B", "sight": "C"}, 0.85],
-			["03_compensate", "補う: マグナポート + スピードローダー + ストック + ミニドット", {"barrel": "C", "mag": "B", "stock": "B", "sight": "B"}, 0.95],
-			["04_extreme", "尖らせる: 2連ハンドキャノン + ドリル + ストック", {"barrel": "D", "melee": "C", "stock": "B", "sight": "B"}, 1.05],
-			["05_bayonet", "伸ばす + 銃剣", {"barrel": "B", "sight": "B", "melee": "B"}, 0.95],
+			["03_compensate", "補う: コンペンセイター + スピードローダー + ストック + ミニドット", {"muzzle": "B", "mag": "B", "stock": "B", "sight": "B"}, 0.95],
+			["04_extreme", "尖らせる: 2連ハンドキャノン + ドリル + ミニドット", {"barrel": "C", "melee": "C", "sight": "B"}, 0.95],
+			["05_gatling", "尖らせる: ハンドガトリング + サイレンサー + 銃剣", {"barrel": "D", "muzzle": "C", "melee": "B", "sight": "B"}, 0.95],
 		],
 	},
 }
@@ -277,8 +276,7 @@ func _load_gun(path: String) -> void:
 		if c:
 			_parts[String(k)] = [c, c.position]
 	# 枠は部品の中にあってもよい(スライドの上のサイト枠など)
-	for c in _gun.find_children("slot_*", "Node3D", true, false):
-		var key := String(c.name).trim_prefix("slot_")
+	for key in GunVisual.slot_keys(_gun):
 		_slots.append(key)
 		_choice[key] = "A"
 	GunVisual.show_default_parts(_gun, _choice)
@@ -388,13 +386,19 @@ func _set_scheme(i: int) -> void:
 	_update_title()
 
 
-func _cycle_part(slot: String, step: int) -> void:
+## 枠のノード(銃身の候補ごとに入れ子で何個もある枠は最初の1つ。候補の並びはどれも同じ)
+func _slot_node(slot: String) -> Node:
 	var node := _gun.find_child("slot_" + slot, true, false)
+	return node if node else _gun.find_child("slot_" + slot + "__*", true, false)
+
+
+func _cycle_part(slot: String, step: int) -> void:
+	var node := _slot_node(slot)
 	if node == null:
 		return
 	var names: Array[String] = []
 	for c in node.get_children():
-		names.append(String(c.name).trim_prefix(slot + "_"))
+		names.append(GunVisual.base_name(c.name).trim_prefix(slot + "_"))
 	var idx := names.find(String(_choice[slot]))
 	_choice[slot] = names[(idx + step + names.size()) % names.size()]
 	GunVisual.show_default_parts(_gun, _choice)
@@ -472,6 +476,9 @@ func _fire() -> void:
 		var cyl := _gun.find_child(String(_p["spin"]), true, false) as Node3D
 		if cyl:
 			cyl.rotate_object_local(Vector3(0, 0, 1), deg_to_rad(60.0))
+	for sp in _gun.find_children("spin*", "Node3D", true, false):   # ガトリングの銃身: 撃つたびに 1 本分回す
+		if (sp as Node3D).is_visible_in_tree():
+			(sp as Node3D).rotate_object_local(Vector3(0, 0, 1), deg_to_rad(60.0))
 	_flash_t = 0.05
 	var tip := _muzzle_tip()
 	_flash_light.global_position = tip
@@ -498,13 +505,14 @@ func _fire() -> void:
 
 
 func _muzzle_tip() -> Vector3:
-	var slot := _gun.find_child("slot_muzzle", true, false)
-	if slot:
-		for c in slot.get_children():
-			if (c as Node3D).visible:
-				var t := c.find_child("tip", true, false) as Node3D
-				if t:
-					return t.global_position
+	# 見えている "tip" のうち一番前(銃口の先のパーツ > 銃身の先)
+	var best: Node3D = null
+	for t in _gun.find_children("tip*", "Node3D", true, false):
+		var n := t as Node3D
+		if n.is_visible_in_tree() and (best == null or _gun.to_local(n.global_position).z < _gun.to_local(best.global_position).z):
+			best = n
+	if best:
+		return best.global_position
 	var m := _gun.find_child("muzzle", true, false) as Node3D
 	return m.global_position if m else _gun.global_position
 
@@ -639,7 +647,7 @@ func _make_ui() -> void:
 
 	box.add_child(_heading("パーツ"))
 	for slot in _slots:
-		var node := _gun.find_child("slot_" + slot, true, false)
+		var node := _slot_node(slot)
 		if node == null or node.get_child_count() < 2:
 			continue
 		var row := HBoxContainer.new()
