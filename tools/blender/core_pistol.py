@@ -32,6 +32,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gunlib as g  # noqa: E402
+import core_parts as cp  # noqa: E402
 from gunshape import (cut, cutters, flip_down, hollow_tube_y, holes_x, knurl_ring, pin, rail,  # noqa: E402
                       ring_xz, slot_x, tube_z)
 
@@ -178,8 +179,7 @@ for sx in (1, -1):
     grip_pads.append(pad)
 # 背面の差し込み口(ストック枠): 四角い台に四角い穴。コアの共通規格
 STOCK_P = (0, -0.051, -0.024)
-sock = g.box("stock_socket", (0, STOCK_P[1] + 0.003, STOCK_P[2]), (0.017, 0.010, 0.017), "anodized", bevel=0.0012)
-cut(sock, cutters([g.box("c", (0, STOCK_P[1] - 0.003, STOCK_P[2]), (0.008, 0.010, 0.008), "recess")]))
+sock = cp.stock_socket(STOCK_P[1], STOCK_P[2])
 # 用心鉄
 guard = g.sweep_yz("trigger_guard", [(0, 0.061, -0.010), (0, 0.061, -0.031), (0, 0.054, -0.041), (0, 0.020, -0.043),
                                      (0, 0.002, -0.039), (0, -0.006, -0.032)], RR(0.012, 0.0058, 0.0022, 2), "polymer")
@@ -405,144 +405,20 @@ sy0, sz0 = SIGHT_P[1], SIGHT_P[2]
 cov = g.box("cover", (0, sy0, sz0 + 0.00125), (0.0215, 0.0330, 0.0025), "anodized", bevel=0.0007)
 cov_s = [tube_z("cov_screw", (0, sy0 + dy, sz0 + 0.0026), 0.0006, 0.0013, "steel_worn", segments=12) for dy in (-0.010, 0.010)]
 add_variant("sight", g.join("sight_tmp", [cov] + cov_s), "A")
-# B: ミニドットサイト(箱型の本体 + 窓の枠 + 傾いたレンズ)
-RD_LIFT = 0.003                      # 台座の板の厚み分、本体を持ち上げる
-RD_Z = sz0 + 0.0165 + RD_LIFT        # 窓の中心の高さ
-rd_base = g.prism("rd_base", [(sy0 - 0.021, sz0), (sy0 + 0.021, sz0), (sy0 + 0.021, sz0 + 0.008), (sy0 - 0.014, sz0 + 0.009),
-                              (sy0 - 0.021, sz0 + 0.006)], 0.026, "optic")
-g.bevel(rd_base, 0.0018, 2, angle=35)
-rd_win = g.loft("rd_window", [g.ring_y(sy0 + 0.004, RD_Z, RR(0.026, 0.020, 0.005, 3)), g.ring_y(sy0 + 0.016, RD_Z, RR(0.026, 0.020, 0.005, 3))],
-                "optic", smooth_angle=40)
-cut(rd_win, cutters([g.loft("c", [g.ring_y(sy0 - 0.01, RD_Z, RR(0.019, 0.014, 0.003, 3)), g.ring_y(sy0 + 0.03, RD_Z, RR(0.019, 0.014, 0.003, 3))],
-                            "recess")]))
-g.bevel(rd_win, 0.0010, 2)
-rd_hood = g.prism("rd_hood", [(sy0 + 0.002, RD_Z + 0.010), (sy0 + 0.018, RD_Z + 0.010), (sy0 + 0.016, RD_Z + 0.0125), (sy0 + 0.004, RD_Z + 0.0125)],
-                  0.024, "anodized")
-g.bevel(rd_hood, 0.0010, 2)
-rd_lens = g.box("rd_lens", (0, sy0 + 0.012, RD_Z), (0.020, 0.001, 0.015), "lens")
-rd_dot = g.tube_y("rd_dot", sy0 + 0.0108, sy0 + 0.0110, 0.0008, "reticle", z=RD_Z, segments=12)
-rd_emit = g.box("rd_emitter", (0, sy0 - 0.010, sz0 + 0.0080), (0.008, 0.006, 0.0026), "anodized", bevel=0.0008)
-rd_btn = [g.box("rd_btn", (sx * 0.0135, sy0 - 0.006, sz0 + 0.0045), (0.0014, 0.006, 0.004), "rubber", bevel=0.0005) for sx in (1, -1)]
-rd_body = g.join("sight_tmp", [rd_base, rd_win, rd_hood, rd_lens, rd_dot, rd_emit] + rd_btn)
-rd_body.data.transform(Matrix.Translation((0, 0, RD_LIFT)))
-# 台座: 窪みにはまる栓 + スライドの上に乗る一回り大きな板(本体との間に段差が見える)
-rd_plug = g.box("rd_plug", (0, sy0, sz0 + 0.00075), (0.0215, 0.0330, 0.0015), "anodized")
-rd_plate = g.box("rd_plate", (0, sy0, sz0 + 0.0015 + RD_LIFT / 2), (0.0290, 0.0460, RD_LIFT), "anodized", bevel=0.0008)
-rd_plate_s = [tube_z("rd_plate_screw", (0, sy0 + dy, sz0 + 0.0015 + RD_LIFT), 0.0005, 0.0013, "steel_worn", segments=12) for dy in (-0.0205, 0.0205)]
-add_variant("sight", g.join("sight_tmp", [rd_body, rd_plug, rd_plate] + rd_plate_s), "B")
-# C: 小型スコープ(台座 + 筒 + 前後のふくらみ + 上の調整つまみ)
-SC_Z = sz0 + 0.026
-sc_mount = g.prism("sc_mount", [(sy0 - 0.028, sz0), (sy0 + 0.028, sz0), (sy0 + 0.024, sz0 + 0.008), (sy0 + 0.020, sz0 + 0.015),
-                               (sy0 - 0.020, sz0 + 0.015), (sy0 - 0.024, sz0 + 0.008)], 0.024, "anodized")
-cut(sc_mount, cutters([slot_x(sy0 - 0.010, sy0 + 0.010, sz0 + 0.008, 0.006)]))
-g.bevel(sc_mount, 0.0012, 2)
-sc_tube = hollow_tube_y("sc_tube", sy0 - 0.040, sy0 + 0.040, 0.0110, 0.0085, "optic", z=SC_Z)
-sc_eye = hollow_tube_y("sc_eye", sy0 - 0.060, sy0 - 0.038, 0.0150, 0.0120, "optic", z=SC_Z)
-sc_obj = hollow_tube_y("sc_obj", sy0 + 0.038, sy0 + 0.064, 0.0165, 0.0135, "optic", z=SC_Z)
-for o in (sc_tube, sc_eye, sc_obj):
-    g.bevel(o, 0.0008, 2)
-sc_lens = [g.tube_y("sc_lens", yy, yy + 0.001, 0.0122 if yy < sy0 else 0.0136, "lens", z=SC_Z, segments=32)
-           for yy in (sy0 - 0.050, sy0 + 0.054)]
-sc_tur = tube_z("sc_turret", (0, sy0, SC_Z + 0.014), 0.010, 0.0065, "anodized")
-sc_turk = knurl_ring("sc_tk", (0, sy0, SC_Z + 0.016), "z", 0.0065, 0.005, "anodized", n=18)
-sc_rings = [g.tube_y("sc_ring", sy0 + dy - 0.003, sy0 + dy + 0.003, 0.0124, "anodized", z=SC_Z, segments=32) for dy in (-0.012, 0.012)]
-sc_cross = [g.box("sc_cross", (0, sy0 - 0.0498, SC_Z), (0.020, 0.0002, 0.0006), "reticle"),
-            g.box("sc_cross", (0, sy0 - 0.0498, SC_Z), (0.0006, 0.0002, 0.020), "reticle")]
-sc_knobs = [g.tube_x("sc_knob", (0.0135, sy0 + dy, sz0 + 0.006), 0.004, 0.0040, "anodized", segments=16) for dy in (-0.016, 0.016)]
-add_variant("sight", g.join("sight_tmp", sc_knobs + [sc_mount, sc_tube, sc_eye, sc_obj, sc_tur] + sc_lens + sc_turk + sc_rings + sc_cross), "C")
+# B: ミニドット(共通パーツ)。スライドの窪みを埋める栓付き
+sight_b, RD_Z = cp.minidot(sy0, sz0, plug=(0.0215, 0.0330, 0.0015))
+add_variant("sight", sight_b, "B")
+# C: 小型スコープ(共通パーツ)
+add_variant("sight", cp.scope(sy0, sz0)[0], "C")
 
 # ---- ストック(グリップ背面の差し込み口)
-stx, sty, stz = STOCK_P
 add_empty("stock", "A")
+add_variant("stock", cp.brace_stock(STOCK_P[1], STOCK_P[2]), "B")
 
-
-def bar_profile(a, b, h):
-    dy, dz = b[0] - a[0], b[1] - a[1]
-    ln = math.hypot(dy, dz)
-    ny, nz = -dz / ln * h / 2, dy / ln * h / 2
-    return [(a[0] + ny, a[1] + nz), (b[0] + ny, b[1] + nz), (b[0] - ny, b[1] - nz), (a[0] - ny, a[1] - nz)]
-
-
-def on_line(a, b, y):
-    return a[1] + (y - a[0]) / (b[0] - a[0]) * (b[1] - a[1])
-
-
-# B: 折りたたみブレース(差し込み金具 → ヒンジ → 上下の棒 → 肩当て)
-plug = g.box("st_plug", (0, sty - 0.002, stz), (0.0078, 0.012, 0.0078), "anodized", bevel=0.0008)
-st_hinge = g.box("st_hinge", (0, sty - 0.014, stz + 0.004), (0.026, 0.016, 0.040), "anodized", bevel=0.002)
-cut(st_hinge, cutters(holes_x([(sty - 0.014, stz + 0.016)], 0.0030)))
-TOP_A, TOP_B = (sty - 0.018, stz + 0.020), (-0.245, 0.024)
-LOW_A, LOW_B = (sty - 0.018, stz - 0.012), (-0.240, -0.052)
-top_bar = g.prism("st_top", bar_profile(TOP_A, TOP_B, 0.020), 0.018, "paint")
-cut(top_bar, cutters(holes_x([(y, on_line(TOP_A, TOP_B, y)) for y in [sty - 0.050 - i * 0.034 for i in range(4)]], 0.0052)))
-low_bar = g.prism("st_low", bar_profile(LOW_A, LOW_B, 0.014), 0.014, "polymer")
-for o in (top_bar, low_bar):
-    g.bevel(o, 0.0030, 3, angle=40)
-st_plate = g.prism("st_plate", [(-0.236, 0.034), (-0.252, 0.034), (-0.252, -0.058), (-0.236, -0.054)], 0.026, "polymer")
-g.bevel(st_plate, 0.0020, 2, angle=40)
-st_pad = g.prism("st_pad", [(-0.252, 0.036), (-0.265, 0.034), (-0.267, -0.058), (-0.252, -0.060)], 0.030, "rubber")
-cut(st_pad, cutters([g.box("c", (0, -0.266, 0.027 - i * 0.0085), (0.04, 0.005, 0.0030), "recess") for i in range(10)]))
-g.bevel(st_pad, 0.0012, 2)
-st_pins = [pin(sx * 0.0135, sty - 0.014, stz + 0.016, r=0.0036, mat="steel") for sx in (1, -1)]
-add_variant("stock", g.join("stock_tmp", [plug, st_hinge, top_bar, low_bar, st_plate, st_pad] + st_pins), "B")
-
-# ---- 近接(下のレール)
-mx, my_, mz_ = SLOTS["melee"]
+# ---- 近接(下のレール。前端 y=0.121)
 add_empty("melee", "A")
-
-
-def rail_clamp(y0, y1):
-    """レールをはさむ金具(下が近接パーツの土台)。"""
-    c = g.box("m_clamp", (0, (y0 + y1) / 2, RAIL_BOT - 0.003), (0.026, y1 - y0, 0.012), "anodized", bevel=0.0015)
-    side = [g.box("m_clamp_side", (sx * 0.0125, (y0 + y1) / 2, RAIL_TOP - 0.003), (0.003, y1 - y0 - 0.004, 0.008), "anodized", bevel=0.0008)
-            for sx in (1, -1)]
-    screw = g.tube_x("m_screw", (0.0140, (y0 + y1) / 2, RAIL_BOT - 0.002), 0.002, 0.0030, "steel_worn", segments=6)
-    return [c, screw] + side
-
-
-# B: 銃剣(太く短いナイフ。握り → つば → 刃)
-BZ = RAIL_BOT - 0.011
-bay_handle = g.box("bay_handle", (0, 0.116, BZ), (0.012, 0.024, 0.014), "polymer", bevel=0.003)
-bay_grooves = [g.box("bay_groove", (0, 0.108 + i * 0.005, BZ - 0.0072), (0.010, 0.0022, 0.0016), "polymer", bevel=0.0006) for i in range(4)]
-bay_guard = g.box("bay_guard", (0, 0.1295, BZ - 0.001), (0.017, 0.004, 0.030), "anodized", bevel=0.0012)
-# 刃: 幅広で先を斜めに切った工具風(タントー)。背は厚い黒、刃は明るい鋼
-blade = g.prism("bay_blade", [(0.131, BZ + 0.0095), (0.228, BZ + 0.0095), (0.252, BZ - 0.003), (0.244, BZ - 0.0125), (0.131, BZ - 0.0125)],
-                0.0050, "blade")
-g.bevel(blade, 0.0017, 2, angle=30)
-spine = g.prism("bay_spine", [(0.131, BZ + 0.0112), (0.226, BZ + 0.0112), (0.229, BZ + 0.0080), (0.131, BZ + 0.0080)], 0.0075, "anodized")
-g.bevel(spine, 0.0010, 2)
-bay_grind = g.prism("bay_grind", [(0.136, BZ - 0.0030), (0.236, BZ - 0.0030), (0.2445, BZ - 0.0110), (0.136, BZ - 0.0110)], 0.0058, "steel_worn")
-g.bevel(bay_grind, 0.0012, 2)
-add_variant("melee", g.join("melee_tmp", rail_clamp(0.098, 0.121) + [bay_handle, bay_guard, blade, spine, bay_grind] + bay_grooves), "B")
-
-# C: ドリル(モーターの筒 → チャック → ねじれた溝のある刃)。銃身より太い、目立つ大きさにする
-DZ_ = RAIL_BOT - 0.024
-dr_motor = g.loft("dr_motor", [g.ring_y(y, DZ_, RR(0.044 * s, 0.044 * s, 0.019 * s, 4)) for (y, s) in
-                               ((0.086, 0.84), (0.091, 1.0), (0.146, 1.0), (0.153, 0.86))], "paint", smooth_angle=50)
-cut(dr_motor, cutters([g.box("c", (0, 0.100 + i * 0.009, DZ_ + 0.022), (0.030, 0.004, 0.008), "recess") for i in range(4)]))
-g.bevel(dr_motor, 0.0006, 2, angle=50)
-dr_cap = g.tube_y("dr_cap", 0.079, 0.088, 0.016, "rubber", z=DZ_, segments=32)
-dr_band = g.tube_y("dr_band", 0.122, 0.136, 0.0232, "anodized", z=DZ_, segments=40)
-dr_neck = g.box("dr_neck", (0, 0.106, RAIL_BOT - 0.006), (0.018, 0.026, 0.010), "anodized", bevel=0.002)
-dr_chuck = g.tube_y("dr_chuck", 0.152, 0.178, 0.0160, "steel_bright", z=DZ_, segments=32, radius1=0.0120)
-g.bevel(dr_chuck, 0.0008, 2)
-dr_k = knurl_ring("dr_k", (0, 0.163, DZ_), "y", 0.0150, 0.012, "steel_bright", n=24)
-# 刃: 2枚羽の断面をねじりながら先を細くする
-bit_rings = []
-NB = 44
-for i in range(NB + 1):
-    t = i / NB
-    y = 0.175 + t * 0.125
-    r = 0.0165 * (1.0 - t) ** 0.9 + 0.0004
-    rot = t * 7.0                       # 約1.1回(少ない巻き数で太い螺旋)
-    pts = []
-    for k in range(40):
-        th = math.tau * k / 40
-        rr = r * (0.45 + 0.55 * abs(math.cos(th)) ** 0.30)   # 2枚の羽(溝の深い断面)
-        pts.append((rr * math.cos(th + rot), rr * math.sin(th + rot)))
-    bit_rings.append(g.ring_y(y, DZ_, pts))
-dr_bit = g.loft("dr_bit", bit_rings, "blade", smooth_angle=35)
-add_variant("melee", g.join("melee_tmp", rail_clamp(0.096, 0.121) + [dr_motor, dr_cap, dr_band, dr_neck, dr_chuck, dr_bit] + dr_k), "C")
+add_variant("melee", cp.bayonet(0.121, RAIL_TOP, RAIL_BOT), "B")
+add_variant("melee", cp.drill(0.121, RAIL_TOP, RAIL_BOT), "C")
 
 # ======================= まとめる =======================
 root = g.empty("core_pistol", (0, 0, 0))

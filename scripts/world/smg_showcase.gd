@@ -92,6 +92,38 @@ const PROFILES := {
 			["05_bayonet", "補う + 銃剣", {"barrel": "C", "mag": "B", "stock": "B", "sight": "B", "melee": "B"}, 1.0],
 		],
 	},
+	"core_revolver": {
+		"title": "HOUND", "sub": "コア: ハウンド(リボルバー .357)", "engrave": "HOUND  .357", "engrave_px": 0.000052,
+		"sakura": ["barrel", Vector3(-0.0089, 0.031, -0.135), -90.0],
+		"bolt": "", "spin": "cylinder", "recoil": 0.0, "rpm": 240.0, "dist": 0.7,
+		"names": {
+			"barrel_A": "なし", "barrel_B": "ハンターバレル", "barrel_C": "マグナポート", "barrel_D": "2連ハンドキャノン",
+			"mag_A": "なし", "mag_B": "スピードローダー",
+			"sight_A": "アイアンサイト", "sight_B": "ミニドット", "sight_C": "スカウトスコープ",
+			"stock_A": "なし", "stock_B": "折りたたみ",
+			"melee_A": "なし", "melee_B": "銃剣", "melee_C": "ドリル",
+		},
+		"explode": {
+			"frame": Vector3(0, -0.01, 0),
+			"barrel": Vector3(0, 0.03, -0.10),
+			"grip": Vector3(0, -0.06, 0.04),
+			"crane": Vector3(-0.09, -0.01, 0),
+			"hammer": Vector3(0, 0.05, 0.03),
+			"trigger": Vector3(0, -0.06, 0),
+			"slot_barrel": Vector3(0, 0.02, -0.22),
+			"slot_mag": Vector3(-0.08, -0.03, 0),
+			"slot_sight": Vector3(0, 0.08, 0.0),
+			"slot_stock": Vector3(0, 0.0, 0.16),
+			"slot_melee": Vector3(0, -0.10, -0.12),
+		},
+		"builds": [
+			["01_core", "素のコア", {}, 0.62],
+			["02_extend", "伸ばす: ハンターバレル + スカウトスコープ", {"barrel": "B", "sight": "C"}, 0.85],
+			["03_compensate", "補う: マグナポート + スピードローダー + ストック + ミニドット", {"barrel": "C", "mag": "B", "stock": "B", "sight": "B"}, 0.95],
+			["04_extreme", "尖らせる: 2連ハンドキャノン + ドリル + ストック", {"barrel": "D", "melee": "C", "stock": "B", "sight": "B"}, 1.05],
+			["05_bayonet", "伸ばす + 銃剣", {"barrel": "B", "sight": "B", "melee": "B"}, 0.95],
+		],
+	},
 }
 
 var _gun: Node3D
@@ -250,7 +282,7 @@ func _load_gun(path: String) -> void:
 		_slots.append(key)
 		_choice[key] = "A"
 	GunVisual.show_default_parts(_gun, _choice)
-	_bolt = _gun.find_child(String(_p["bolt"]), true, false) as Node3D
+	_bolt = _gun.find_child(String(_p["bolt"]), true, false) as Node3D if String(_p["bolt"]) != "" else null
 	if _bolt:
 		_bolt_rest = _bolt.position
 	_add_markings()
@@ -436,6 +468,10 @@ func _edges(mesh: Mesh) -> ArrayMesh:
 # ======================= 発砲 =======================
 func _fire() -> void:
 	_bolt_t = 0.0
+	if _p.has("spin"):   # リボルバー: 撃つたびにシリンダーを 1 発分(60°)回す
+		var cyl := _gun.find_child(String(_p["spin"]), true, false) as Node3D
+		if cyl:
+			cyl.rotate_object_local(Vector3(0, 0, 1), deg_to_rad(60.0))
 	_flash_t = 0.05
 	var tip := _muzzle_tip()
 	_flash_light.global_position = tip
@@ -774,6 +810,16 @@ func _run_build_shots(dir: String) -> void:
 		_sub.text = String(b[1])
 		await _wait(0.25)
 		await _save(dir + "/" + String(b[0]) + ".png")
+	# 補う構成を左から(左側に付くパーツの確認)
+	var comp: Array = _p["builds"][2]
+	_apply_build(comp[2])
+	_sub.text = String(comp[1])
+	_dist = float(comp[3])
+	_yaw = deg_to_rad(200.0)
+	_pitch = 0.2
+	_update_cam()
+	await _wait(0.25)
+	await _save(dir + "/12_compensate_left.png")
 	var ext: Array = _p["builds"][3]
 	_apply_build(ext[2])
 	_sub.text = String(ext[1])
