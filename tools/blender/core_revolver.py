@@ -97,9 +97,13 @@ def capsule_y(name, y0, y1, r, mat):
 # ======================= フレーム(動かない本体。横から見た形を1枚で作り、窓と溝を削る) =======================
 FW = 0.026  # フレームの厚み(シリンダー直径 39mm より細く、シリンダーが左右に張り出して見える)
 # 後ろの形は設定画どおり: 照門の下から斜めに落ちる肩 → 撃鉄の下で「く」の字にえぐれる → グリップの背へ
+# 前の下側はシリンダーと同心の円弧(シリンダー周りが丸い塊に見えるように)
+BELLY_R = 0.0345
+_belly = [(CYL_Y0 + 0.020 + BELLY_R * math.cos(a), CYL_AXIS_Z + BELLY_R * math.sin(a))
+          for a in [math.radians(-8 - 112 * i / 10) for i in range(11)]]
 frame_body = g.prism("frame_body", [
-    (0.070, FRAME_TOP), (0.070, 0.022), (0.067, 0.012), (0.062, 0.005), (0.055, 0.000),  # 前(銃身の付け根)
-    (0.000, 0.000), (-0.012, 0.006), (-0.026, 0.016), (-0.034, 0.022),                 # 下 → 後ろ(グリップに隠れる)
+    (0.070, FRAME_TOP), (0.070, 0.034)] + _belly + [  # 前(銃身の付け根)→ 丸い腹
+    (0.004, 0.0005), (-0.012, 0.006), (-0.026, 0.016), (-0.034, 0.022),                 # 下 → 後ろ(グリップに隠れる)
     (-0.035, 0.026), (-0.029, 0.0275), (-0.022, 0.0285), (-0.017, 0.031),              # グリップの背の上端 → えぐれ
     (-0.0145, 0.036), (-0.0128, 0.041), (-0.0095, 0.047), (-0.0055, 0.0525), (-0.002, FRAME_TOP),  # 斜めの肩
 ], FW, "paint")
@@ -110,11 +114,18 @@ g.cut(frame_body, g.box("c", (0, -0.019, 0.047), (0.0085, 0.042, 0.050), "recess
 g.cut(frame_body, capsule_y("c", WIN_Y1 - 0.001, 0.0612, 0.0063, "recess"))
 g.cut(frame_body, g.box("c", (-0.022, 0.057, 0.008), (0.020, 0.0092, 0.020), "recess"))
 g.bevel(frame_body, 0.0030, 3, angle=40)  # 丸めの面取り(角に光が回って箱に見えにくい)
-# 用心鉄(丸い輪)
+# シリンダーの周りの黒い輪(左右の側面に少し浮かせる)。窓とクレーンの切り欠きで切る
+_rc = (CYL_Y0 + 0.020, CYL_AXIS_Z)
+cyl_ring = hollow_tube_y("cyl_ring", -(FW / 2 + 0.0005), FW / 2 + 0.0005, 0.0268, 0.0245, "anodized", segments=56)
+cyl_ring.data.transform(Matrix.Translation((0, _rc[0], _rc[1])) @ Matrix.Rotation(math.pi / 2, 4, "Z"))
+g.cut(cyl_ring, g.box("c", (0, (WIN_Y0 + WIN_Y1) / 2, (WIN_Z0 + WIN_Z1) / 2), (0.05, WIN_Y1 - WIN_Y0 + 0.002, WIN_Z1 - WIN_Z0 + 0.002), "recess"))
+g.cut(cyl_ring, capsule_y("c", WIN_Y1 - 0.001, 0.0615, 0.0068, "recess"))
+g.cut(cyl_ring, g.box("c", (0, 0.03, FRAME_TOP + 0.010), (0.05, 0.1, 0.020), "recess"))   # 上面にはみ出さない
+# 用心鉄(下が平らぎみの輪)
 guard_path = [(0, 0.044, 0.002)]
 for i in range(15):  # 前の縦棒から、丸く後ろへ回る
     t = math.pi * i / 14
-    guard_path.append((0, 0.024 + 0.020 * math.cos(t), -0.010 - 0.017 * math.sin(t)))
+    guard_path.append((0, 0.024 + 0.020 * math.copysign(abs(math.cos(t)) ** 0.75, math.cos(t)), -0.010 - 0.016 * math.sin(t) ** 0.55))
 guard_path.append((0, 0.004, 0.002))
 guard = g.sweep_yz("trigger_guard", guard_path,
                    RR(0.009, 0.0050, 0.0020, 2), "paint")
@@ -126,7 +137,9 @@ screws = [g.tube_x(f"side_screw_{i}", (sx * (FW / 2 + 0.0003), py, pz), 0.002, 0
 # ストックの差し込み口(グリップ背面の上。コア共通の規格)
 STOCK_P = (0, -0.045, 0.004)
 sock = cp.stock_socket(STOCK_P[1], STOCK_P[2])
-frame = g.join("frame", [frame_body, guard, latch, sock] + screws)
+sock_base = g.prism("stock_base", [(-0.031, 0.024), (-0.0395, 0.020), (-0.045, -0.006), (-0.042, -0.012), (-0.033, -0.008)],
+                    0.020, "anodized", bevel=0.0015)
+frame = g.join("frame", [frame_body, cyl_ring, guard, latch, sock, sock_base] + screws)
 
 # ======================= 照門(トップストラップ後端の四角い調整式) =======================
 rear_sight = g.box("rear_sight_body", (0, REAR_Y, (FRAME_TOP + NOTCH_TOP) / 2), (REAR_W, 0.012, NOTCH_TOP - FRAME_TOP + 0.001),
@@ -168,7 +181,12 @@ RAIL_BOT = RAIL_TOP - 0.0065
 RAIL_FRONT = BARREL_Y1 - 0.004
 lug_rail = rail("lug_rail", 0.122, RAIL_FRONT, 0.0, mat="anodized")
 flip_down(lug_rail, RAIL_TOP)
-barrel_all = g.join("barrel", [barrel, rib, lug, bore, front_sight, sight_dot, lug_rail])
+barrel_all = g.join("barrel", [barrel, rib, lug, bore, lug_rail])
+# 照星は別ノード。ハンターバレル(先に照星を付け直す)と2連キャノン(照星をふさぐ)のときは消す(gun_visual.gd の hidewhen_)
+core_fs = g.join("front_sight", [front_sight, sight_dot])
+fs_holder = g.empty("hidewhen_barrel_BD", (0, FRONT_Y, RIB_TOP))
+g.attach(core_fs, fs_holder)
+g.attach(fs_holder, barrel_all)
 
 # ======================= グリップ(木。設定画のように下へ広がる) =======================
 gt, gb = Vector((0, -0.017, 0.016)), Vector((0, -0.044, -0.060))
@@ -320,15 +338,15 @@ add_empty("barrel", "A")
 tip(variants["barrel"][0], by + 0.001)
 
 # ---- 銃身 B: ハンターバレル(伸ばす)。リブとラグを先まで延ばし、先に照星を付け直す
-HB1 = by + 0.120
+HB1 = by + 0.090
 hb_tube = g.tube_y("hb_tube", by, HB1, BARREL_R, "steel", z=BORE_Z, segments=32)
 cut(hb_tube, cutters([disk_cut_y(HB1 - 0.010, HB1 + 0.01, 0.0045, BORE_Z)]))
 hb_rib = g.box("hb_rib", (0, (by + HB1) / 2, RIB_Z), (0.0085, HB1 - by, RIB_H), "paint", bevel=0.001)
-for yc in (by + 0.030, by + 0.058, by + 0.086):
+for yc in (by + 0.024, by + 0.050):
     cut(hb_rib, cutters([g.box("c", (0, yc, RIB_Z - 0.0008), (0.02, 0.016, 0.0030), "recess")]))
 hb_lug = g.loft("hb_lug", [g.ring_y(by, (BORE_Z + LUG_Z0) / 2, LUG_SEC), g.ring_y(HB1 - 0.020, (BORE_Z + LUG_Z0) / 2, LUG_SEC),
                            g.ring_y(HB1 - 0.006, (BORE_Z + LUG_Z0) / 2 + 0.004, RR(0.0165, BORE_Z - LUG_Z0 - 0.008, 0.0070, 5))],
-                "paint", smooth_angle=50)
+                "anodized", smooth_angle=50)
 hb_bore = g.tube_y("hb_bore", HB1 - 0.011, HB1 - 0.009, 0.0046, "recess", z=BORE_Z, segments=20)
 hb_fs = g.prism("hb_fs", [(HB1 - 0.020, RIB_TOP - 0.0005), (HB1 - 0.008, POST_TIP), (HB1 - 0.003, POST_TIP), (HB1 - 0.001, RIB_TOP - 0.0005)],
                 POST_W, "anodized", bevel=0.0006)
@@ -360,12 +378,18 @@ HC0, HC1 = by + 0.004, by + 0.050          # 箱
 CN_ZS, CN_R = (0.0625, 0.0300), 0.0140      # 上下2段(横から見て2本と分かるように)
 CN1 = by + 0.230
 hc_box = g.loft("hc_box", [g.ring_y(y, 0.046, RR(0.056 * s, 0.064 * s, 0.012, 4)) for (y, s) in
-                           ((HC0, 0.92), (HC0 + 0.006, 1.0), (HC1 - 0.006, 1.0), (HC1, 0.94))], "paint", smooth_angle=40)
+                           ((HC0, 0.92), (HC0 + 0.006, 1.0), (HC1 - 0.006, 1.0), (HC1, 0.94))], "anodized", smooth_angle=40)
 cut(hc_box, cutters([g.box("c", (sx * 0.028, (HC0 + HC1) / 2, 0.046), (0.006, 0.030, 0.040), "paint") for sx in (1, -1)]))
 g.bevel(hc_box, 0.0008, 2, angle=50)
 hc_bolts = [g.tube_x("hc_bolt", (sx * 0.0262, yy, zz), 0.003, 0.0032, "steel_worn", segments=6)
             for sx in (1, -1) for yy in (HC0 + 0.014, HC1 - 0.014) for zz in (0.032, 0.058)]
-hc_parts = [hc_box, joint_band(by - 0.001, HC0 + 0.002)] + hc_bolts
+# 後ろの縁: 箱から後ろへ伸びて、コアの銃身・リブ・ラグを上と横から包む(コアに噛んで付いて見えるように)
+_lz0, _lz1 = LUG_Z0 - 0.003, RIB_TOP + 0.004
+lip = g.loft("hc_lip", [g.ring_y(y, (_lz0 + _lz1) / 2, RR(w, _lz1 - _lz0, 0.006, 4)) for (y, w) in
+                        ((by - 0.016, 0.0225), (by - 0.012, 0.0245), (HC0 + 0.002, 0.0245))], "paint", smooth_angle=40)
+g.bevel(lip, 0.0008, 2, angle=50)
+lip_bolts = [g.tube_x("hc_lip_bolt", (sx * 0.0124, by - 0.006, (_lz0 + _lz1) / 2), 0.002, 0.0022, "steel_worn", segments=6) for sx in (1, -1)]
+hc_parts = [hc_box, lip] + lip_bolts + hc_bolts
 for cz in CN_ZS:
     hc_parts.append(g.tube_y("cn_tube", HC1 - 0.002, CN1 - 0.020, CN_R, "steel", z=cz, segments=36))
     bell = hollow_tube_y("cn_bell", CN1 - 0.024, CN1, CN_R + 0.0035, CN_R - 0.003, "paint", z=cz, segments=40)
@@ -388,14 +412,23 @@ tip(bD, CN1, CN_ZS[0])
 # ---- マガジン: スピードローダー(グリップ左横のホルダーに2個)。リロードの遅さを補う
 add_empty("mag", "A")
 sl_parts = []
-for t in (0.30, 0.68):
-    c = gt + (gb - gt) * t
-    yc, zc = c.y + 0.002, c.z
-    plate = g.box("sl_plate", (-0.0182, yc, zc), (0.003, 0.040, 0.036), "polymer", bevel=0.002)
+_sl_c = [gt + (gb - gt) * t for t in (0.30, 0.68)]
+_sl_c = [(c.y + 0.002, c.z) for c in _sl_c]
+# ホルダー: 2つの丸い受け皿をつないだ8の字の板(グリップの左面に当てる)+ 受け皿の縁 + 上下の留め具
+holder = g.prism("sl_holder", capsule(_sl_c[0][0], _sl_c[0][1], _sl_c[1][0], _sl_c[1][1], 0.0205, n=12), 0.004, "paint",
+                 x=-0.0185, bevel=0.0012)
+sl_parts.append(holder)
+for (yc, zc) in _sl_c:
+    cup = hollow_tube_y("sl_cup", -0.0030, 0.0030, 0.0198, 0.0176, "polymer", segments=40)
+    cup.data.transform(Matrix.Translation((-0.0225, yc, zc)) @ Matrix.Rotation(math.pi / 2, 4, "Z"))
+    sl_parts.append(cup)
+for (yc, zc), dz in ((_sl_c[0], 0.020), (_sl_c[1], -0.020)):
+    sl_parts.append(g.box("sl_clip", (-0.0160, yc, zc + dz), (0.006, 0.010, 0.005), "anodized", bevel=0.0012))
+for (yc, zc) in _sl_c:
     body = g.tube_x("sl_body", (-0.0255, yc, zc), 0.012, 0.0172, "anodized", segments=36)
     g.bevel(body, 0.0010, 2)
     knob = g.tube_x("sl_knob", (-0.0335, yc, zc), 0.005, 0.0060, "steel_worn", segments=20)
-    sl_parts += [plate, body, knob]
+    sl_parts += [body, knob]
     for k in range(6):            # 弾頭(外向き)
         a = math.tau * k / 6 + math.pi / 6
         by_, bz_ = yc + math.cos(a) * 0.0105, zc + math.sin(a) * 0.0105

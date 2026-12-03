@@ -84,6 +84,11 @@ static func show_default_parts(root: Node, choice := {}) -> void:
 			if k == null:
 				continue
 			k.visible = (String(k.name) == key + "_" + want) if want != "" else (i == 0)
+	# コア側の部品で、特定のパーツを付けたときに消すもの: "hidewhen_<枠>_<候補の文字>"(例: hidewhen_barrel_BD)
+	for h in root.find_children("hidewhen_*", "Node3D", true, false):
+		var parts := String(h.name).trim_prefix("hidewhen_").split("_")
+		var sel := String(choice.get(parts[0], "A")) if parts.size() == 2 else ""
+		(h as Node3D).visible = sel == "" or not parts[1].contains(sel)
 
 
 static func find_muzzle(root: Node3D) -> Node3D:

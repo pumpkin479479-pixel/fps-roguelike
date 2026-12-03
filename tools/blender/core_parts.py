@@ -88,11 +88,11 @@ def on_line(a, b, y):
 def brace_stock(sty, stz):
     """折りたたみブレース(差し込み金具 → ヒンジ → 上下の棒 → 肩当て)。sty, stz: 差し込み口の位置(前後, 高さ)。"""
     plug = g.box("st_plug", (0, sty - 0.002, stz), (0.0078, 0.012, 0.0078), "anodized", bevel=0.0008)
-    st_hinge = g.box("st_hinge", (0, sty - 0.014, stz + 0.004), (0.026, 0.016, 0.040), "anodized", bevel=0.002)
+    st_hinge = g.box("st_hinge", (0, sty - 0.014, stz + 0.004), (0.026, 0.016, 0.040), "paint", bevel=0.002)
     cut(st_hinge, cutters(holes_x([(sty - 0.014, stz + 0.016)], 0.0030)))
     top_a, top_b = (sty - 0.018, stz + 0.020), (sty - 0.194, stz + 0.048)
     low_a, low_b = (sty - 0.018, stz - 0.012), (sty - 0.189, stz - 0.028)
-    top_bar = g.prism("st_top", bar_profile(top_a, top_b, 0.020), 0.018, "paint")
+    top_bar = g.prism("st_top", bar_profile(top_a, top_b, 0.020), 0.018, "polymer")
     cut(top_bar, cutters(holes_x([(y, on_line(top_a, top_b, y)) for y in [sty - 0.050 - i * 0.034 for i in range(4)]], 0.0052)))
     low_bar = g.prism("st_low", bar_profile(low_a, low_b, 0.014), 0.014, "polymer")
     for o in (top_bar, low_bar):
@@ -146,11 +146,11 @@ def drill(rf, rail_top, rail_bot):
     """ドリル(モーターの筒 → チャック → ねじれた溝のある刃)。銃身より太い、目立つ大きさ。rf: レールの前端。"""
     dz = rail_bot - 0.024
     motor = g.loft("dr_motor", [g.ring_y(rf + dy, dz, RR(0.044 * s, 0.044 * s, 0.019 * s, 4)) for (dy, s) in
-                                ((-0.035, 0.84), (-0.030, 1.0), (0.025, 1.0), (0.032, 0.86))], "paint", smooth_angle=50)
+                                ((-0.035, 0.84), (-0.030, 1.0), (0.025, 1.0), (0.032, 0.86))], "anodized", smooth_angle=50)
     cut(motor, cutters([g.box("c", (0, rf - 0.021 + i * 0.009, dz + 0.022), (0.030, 0.004, 0.008), "recess") for i in range(4)]))
     g.bevel(motor, 0.0006, 2, angle=50)
     cap = g.tube_y("dr_cap", rf - 0.042, rf - 0.033, 0.016, "rubber", z=dz, segments=32)
-    band = g.tube_y("dr_band", rf + 0.001, rf + 0.015, 0.0232, "anodized", z=dz, segments=40)
+    band = g.tube_y("dr_band", rf + 0.001, rf + 0.015, 0.0232, "paint", z=dz, segments=40)
     neck = g.box("dr_neck", (0, rf - 0.015, rail_bot - 0.006), (0.018, 0.026, 0.010), "anodized", bevel=0.002)
     chuck = g.tube_y("dr_chuck", rf + 0.031, rf + 0.057, 0.0160, "steel_bright", z=dz, segments=32, radius1=0.0120)
     g.bevel(chuck, 0.0008, 2)
