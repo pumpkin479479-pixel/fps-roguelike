@@ -1,7 +1,8 @@
 class_name SmgShowcase
 extends Node3D
 ## 銃の展示台(CV9-K 風のビューア): 白いスタジオで銃を眺め、色違い・パーツ差し替え・分解図・ワイヤーフレーム・発砲を試す。
-## 対象は「slot_<枠>」を持つモデル(tools/blender/smg9.py で作るホーネット9)。
+## 対象は「slot_<枠>」を持つモデル(tools/blender/smg9.py のホーネット9、core_pistol.py のコア「スパロウ」など)。
+## モデルごとの名前・分解図・撮影する組み合わせは PROFILES にまとめる(モデルのファイル名で選ぶ)。
 ##
 ## 操作: 左ドラッグ 回る / ホイール 近づく・離れる / 1〜6 色 / E 分解 / W ワイヤーフレーム / F 撃つ(押しっぱなし)
 ##       右のパネルで枠ごとのパーツを切り替え / Esc 試射場へ戻る
@@ -26,35 +27,74 @@ const SCHEMES := [
 const SLOT_NAMES := {
 	"sight": "サイト", "muzzle": "マズル", "stock": "ストック", "grip": "グリップ",
 	"foregrip": "フォアグリップ", "option": "オプション", "barrel": "銃身", "handguard": "ハンドガード",
+	"mag": "マガジン", "melee": "近接",
 }
-const VARIANT_NAMES := {
-	"sight_A": "ドットサイト", "sight_B": "ホロサイト", "sight_C": "アイアンサイト",
-	"muzzle_A": "コンペンセイター", "muzzle_B": "サプレッサー",
-	"stock_A": "折りたたみ", "stock_B": "伸縮式",
-	"grip_A": "標準", "grip_B": "指掛け付き",
-	"foregrip_A": "縦型", "foregrip_B": "ハンドストップ",
-	"option_A": "ライト", "option_B": "レーザー",
-}
-## 分解図で各部品が動く向きと距離(銃の座標。-Z が銃口、+Y が上、+X が右)
-const EXPLODE := {
-	"upper_receiver": Vector3(0, 0.05, 0),
-	"lower_receiver": Vector3(0, -0.03, 0),
-	"bolt": Vector3(0.10, 0.06, 0),
-	"charging_handle": Vector3(-0.10, 0.06, 0),
-	"trigger": Vector3(0, -0.08, 0),
-	"magazine": Vector3(0, -0.20, 0),
-	"nameplate": Vector3(0.09, 0.05, 0),
-	"slot_stock": Vector3(0, 0.0, 0.17),
-	"slot_grip": Vector3(0, -0.11, 0.06),
-	"slot_barrel": Vector3(0, -0.005, -0.10),
-	"slot_handguard": Vector3(0, 0.07, -0.15),
-	"slot_muzzle": Vector3(0, 0.0, -0.28),
-	"slot_foregrip": Vector3(0, -0.12, -0.17),
-	"slot_sight": Vector3(0, 0.16, 0.02),
-	"slot_option": Vector3(0.12, 0.03, -0.22),
+## モデルごとの設定: 表示名、刻印、桜マークの位置、動く部品(ボルト/スライド)、分解図、撮影する組み合わせ
+const PROFILES := {
+	"smg9": {
+		"title": "HORNET-9", "sub": "ホーネット9", "engrave": "HORNET-9  9x19", "engrave_px": 0.000095,
+		"sakura": ["lower_receiver", Vector3(0.0186, -0.045, -0.084), 90.0],
+		"bolt": "bolt", "recoil": 0.045, "rpm": 900.0, "dist": 1.15,
+		"names": {
+			"sight_A": "ドットサイト", "sight_B": "ホロサイト", "sight_C": "アイアンサイト",
+			"muzzle_A": "コンペンセイター", "muzzle_B": "サプレッサー",
+			"stock_A": "折りたたみ", "stock_B": "伸縮式",
+			"grip_A": "標準", "grip_B": "指掛け付き",
+			"foregrip_A": "縦型", "foregrip_B": "ハンドストップ",
+			"option_A": "ライト", "option_B": "レーザー",
+		},
+		"explode": {
+			"upper_receiver": Vector3(0, 0.05, 0),
+			"lower_receiver": Vector3(0, -0.03, 0),
+			"bolt": Vector3(0.10, 0.06, 0),
+			"charging_handle": Vector3(-0.10, 0.06, 0),
+			"trigger": Vector3(0, -0.08, 0),
+			"magazine": Vector3(0, -0.20, 0),
+			"nameplate": Vector3(0.09, 0.05, 0),
+			"slot_stock": Vector3(0, 0.0, 0.17),
+			"slot_grip": Vector3(0, -0.11, 0.06),
+			"slot_barrel": Vector3(0, -0.005, -0.10),
+			"slot_handguard": Vector3(0, 0.07, -0.15),
+			"slot_muzzle": Vector3(0, 0.0, -0.28),
+			"slot_foregrip": Vector3(0, -0.12, -0.17),
+			"slot_sight": Vector3(0, 0.16, 0.02),
+			"slot_option": Vector3(0.12, 0.03, -0.22),
+		},
+	},
+	"core_pistol": {
+		"title": "SPARROW", "sub": "コア: スパロウ(オートマチック 9mm)", "engrave": "SPARROW  9x19", "engrave_px": 0.000058,
+		"sakura": ["slide", Vector3(-0.0152, -0.003, -0.056), -90.0],
+		"bolt": "slide", "recoil": 0.026, "rpm": 600.0, "dist": 0.7,
+		"names": {
+			"barrel_A": "標準", "barrel_B": "コンペンセイター", "barrel_C": "カービンキット", "barrel_D": "6連銃身",
+			"mag_A": "標準", "mag_B": "ロング", "mag_C": "ドラム",
+			"sight_A": "アイアンサイト", "sight_B": "ミニドット", "sight_C": "小型スコープ",
+			"stock_A": "なし", "stock_B": "折りたたみ",
+			"melee_A": "なし", "melee_B": "銃剣", "melee_C": "ドリル",
+		},
+		"explode": {
+			"frame": Vector3(0, -0.02, 0),
+			"slide": Vector3(0, 0.07, 0.02),
+			"barrel": Vector3(0, 0.035, -0.06),
+			"trigger": Vector3(0, -0.07, 0),
+			"slot_barrel": Vector3(0, 0.0, -0.16),
+			"slot_mag": Vector3(0, -0.14, 0.04),
+			"slot_stock": Vector3(0, 0.0, 0.16),
+			"slot_melee": Vector3(0, -0.10, -0.06),
+		},
+		## 撮影する組み合わせ: [ファイル名, 説明, {枠: 候補}, カメラの距離]
+		"builds": [
+			["01_core", "素のコア", {}, 0.62],
+			["02_extend", "伸ばす: コンペンセイター + ミニドット", {"barrel": "B", "sight": "B"}, 0.66],
+			["03_compensate", "補う: カービンキット + ロングマガジン + ストック + スコープ", {"barrel": "C", "mag": "B", "stock": "B", "sight": "C"}, 1.0],
+			["04_extreme", "尖らせる: 6連銃身 + ドラム + ドリル + ストック", {"barrel": "D", "mag": "C", "melee": "C", "stock": "B", "sight": "B"}, 1.05],
+			["05_bayonet", "補う + 銃剣", {"barrel": "C", "mag": "B", "stock": "B", "sight": "B", "melee": "B"}, 1.0],
+		],
+	},
 }
 
 var _gun: Node3D
+var _p: Dictionary = {}         # PROFILES のうち、このモデルの設定
 var _parts: Dictionary = {}      # 名前 → [ノード, 元の位置]
 var _choice: Dictionary = {}     # 枠 → 候補の記号(A, B …)
 var _slots: Array[String] = []
@@ -102,6 +142,9 @@ func _ready() -> void:
 			path = a.trim_prefix("--model=")
 		elif a.begins_with("--shots="):
 			shots = a.trim_prefix("--shots=")
+	var key := path.get_file().get_basename()
+	_p = PROFILES.get(key, PROFILES["smg9"])
+	_dist = float(_p["dist"])
 	_load_gun(path)
 	_make_ui()
 	_set_scheme(0)
@@ -197,14 +240,15 @@ func _load_gun(path: String) -> void:
 	# 分解図で動かす部品(固定部品と枠)
 	var root := _gun.get_child(0) as Node3D if _gun.get_child_count() == 1 else _gun
 	for c in root.get_children():
-		if c is Node3D and EXPLODE.has(String(c.name)):
+		if c is Node3D and _p["explode"].has(String(c.name)):
 			_parts[String(c.name)] = [c, (c as Node3D).position]
-		if String(c.name).begins_with("slot_"):
-			var key := String(c.name).trim_prefix("slot_")
-			_slots.append(key)
-			_choice[key] = "A"
+	# 枠は部品の中にあってもよい(スライドの上のサイト枠など)
+	for c in _gun.find_children("slot_*", "Node3D", true, false):
+		var key := String(c.name).trim_prefix("slot_")
+		_slots.append(key)
+		_choice[key] = "A"
 	GunVisual.show_default_parts(_gun, _choice)
-	_bolt = _gun.find_child("bolt", true, false) as Node3D
+	_bolt = _gun.find_child(String(_p["bolt"]), true, false) as Node3D
 	if _bolt:
 		_bolt_rest = _bolt.position
 	_add_markings()
@@ -237,9 +281,9 @@ func _add_markings() -> void:
 	if plate:
 		for k in 2:
 			var l := Label3D.new()
-			l.text = "HORNET-9  9x19"
+			l.text = String(_p["engrave"])
 			l.font_size = 64
-			l.pixel_size = 0.000095
+			l.pixel_size = float(_p["engrave_px"])
 			l.outline_size = 0
 			l.double_sided = false
 			l.shaded = true
@@ -248,14 +292,15 @@ func _add_markings() -> void:
 			l.position = Vector3(0.0002 + k * 0.0001, -0.00025 if k == 0 else 0.0, 0.00025 if k == 0 else 0.0)
 			l.rotation_degrees = Vector3(0, 90, 0)
 			plate.add_child(l)
-	var lower := _gun.find_child("lower_receiver", true, false) as Node3D
+	var sak: Array = _p["sakura"]
+	var lower := _gun.find_child(String(sak[0]), true, false) as Node3D
 	if lower:
 		var s := Sprite3D.new()
 		s.texture = _sakura_texture()
 		s.pixel_size = 0.00011
 		s.double_sided = false
-		s.position = Vector3(0.0186, -0.045, -0.084)
-		s.rotation_degrees = Vector3(0, 90, 0)
+		s.position = sak[1]
+		s.rotation_degrees = Vector3(0, float(sak[2]), 0)
 		lower.add_child(s)
 
 
@@ -431,7 +476,7 @@ func _process(dt: float) -> void:
 	var e := ease(_explode, -2.0)
 	for k in _parts:
 		var p: Array = _parts[k]
-		(p[0] as Node3D).position = p[1] + EXPLODE[k] * e
+		(p[0] as Node3D).position = p[1] + _p["explode"][k] * e
 	if absf(_explode - _explode_target) > 0.0001 or _explode > 0.0:
 		_update_cam()
 	if _explode_slider and not _explode_slider.has_focus():
@@ -439,12 +484,13 @@ func _process(dt: float) -> void:
 
 	_cooldown -= dt
 	if (_fire_hold or Input.is_key_pressed(KEY_F)) and _cooldown <= 0.0 and _explode < 0.01:
-		_cooldown = 60.0 / 900.0
+		_cooldown = 60.0 / float(_p["rpm"])
 		_fire()
 	if _bolt:
 		_bolt_t = minf(1.0, _bolt_t + dt / 0.06)
 		var k := _bolt_t / 0.35 if _bolt_t < 0.35 else 1.0 - (_bolt_t - 0.35) / 0.65
-		_bolt.position = _bolt_rest + Vector3(0, 0, 0.045 * clampf(k, 0.0, 1.0)) + (EXPLODE["bolt"] * ease(_explode, -2.0))
+		var bolt_ex: Vector3 = _p["explode"].get(String(_p["bolt"]), Vector3.ZERO)
+		_bolt.position = _bolt_rest + Vector3(0, 0, float(_p["recoil"]) * clampf(k, 0.0, 1.0)) + bolt_ex * ease(_explode, -2.0)
 	_flash_t -= dt
 	_flash_light.light_energy = 6.0 if _flash_t > 0.0 else 0.0
 	_flash_mesh.visible = _flash_t > 0.0
@@ -628,19 +674,22 @@ func _button(t: String, cb: Callable) -> Button:
 
 func _update_title() -> void:
 	if _title:
-		_title.text = "HORNET-9"
-		_sub.text = "ホーネット9  //  " + String(SCHEMES[_scheme][0])
+		_title.text = String(_p["title"])
+		_sub.text = String(_p["sub"]) + "  //  " + String(SCHEMES[_scheme][0])
 
 
 func _update_slot_labels() -> void:
 	for slot in _slot_labels:
 		var key: String = String(slot) + "_" + String(_choice[slot])
-		(_slot_labels[slot] as Label).text = VARIANT_NAMES.get(key, key)
+		(_slot_labels[slot] as Label).text = _p["names"].get(key, key)
 
 
 # ======================= 撮影(開発用) =======================
 func _run_shots(dir: String) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
+	if _p.has("builds"):
+		await _run_build_shots(dir)
+		return
 	await _wait(0.6)
 	await _save(dir + "/01_standard.png")
 	_yaw = deg_to_rad(160.0)
@@ -701,6 +750,70 @@ func _run_shots(dir: String) -> void:
 	_update_cam()
 	await _wait(0.2)
 	await _save(dir + "/12_nameplate.png")
+	get_tree().quit()
+
+
+## 組み合わせごとに撮る(コアと拡張パーツの見え方の確認用)
+func _apply_build(parts: Dictionary) -> void:
+	for slot in _choice:
+		_choice[slot] = String(parts.get(slot, "A"))
+	GunVisual.show_default_parts(_gun, _choice)
+	_update_slot_labels()
+
+
+func _run_build_shots(dir: String) -> void:
+	await _wait(0.6)
+	for b in _p["builds"]:
+		_apply_build(b[2])
+		_yaw = deg_to_rad(18.0)
+		_pitch = 0.22
+		_dist = float(b[3])
+		_update_cam()
+		_sub.text = String(b[1])
+		await _wait(0.25)
+		await _save(dir + "/" + String(b[0]) + ".png")
+	var ext: Array = _p["builds"][3]
+	_apply_build(ext[2])
+	_dist = float(ext[3])
+	_yaw = deg_to_rad(155.0)
+	_pitch = 0.3
+	_update_cam()
+	await _wait(0.2)
+	await _save(dir + "/06_extreme_left_rear.png")
+	_yaw = deg_to_rad(18.0)
+	_pitch = 0.22
+	_set_view(1)
+	await _wait(1.2)
+	await _save(dir + "/07_extreme_exploded.png")
+	_set_view(0)
+	await _wait(1.0)
+	_set_scheme(4)
+	_fire()
+	_flash_t = 0.5   # 撮影は1コマが重いので、炎を少し長く残す
+	await _wait(0.02)
+	await _save(dir + "/08_extreme_fire_cobalt.png")
+	_set_scheme(0)
+	_apply_build(_p["builds"][1][2])
+	_dist = 0.42
+	_yaw = deg_to_rad(-30.0)
+	_pitch = 0.45
+	_update_cam()
+	await _wait(0.3)
+	await _save(dir + "/09_top_close.png")
+	_yaw = deg_to_rad(60.0)
+	_pitch = 0.12
+	_dist = 0.32
+	_update_cam()
+	await _wait(0.2)
+	await _save(dir + "/10_nameplate.png")
+	var eye := _gun.find_child("ads_eye", true, false) as Node3D
+	if eye:
+		_cam.h_offset = 0.0
+		_cam.fov = 40
+		_cam.global_position = eye.global_position + _gun.global_basis.z * 0.16
+		_cam.look_at(eye.global_position - _gun.global_basis.z * 2.0, Vector3.UP)
+		await _wait(0.2)
+		await _save(dir + "/11_aim_dot.png")
 	get_tree().quit()
 
 
