@@ -88,6 +88,7 @@ def on_line(a, b, y):
 def brace_stock(sty, stz):
     """折りたたみブレース(差し込み金具 → ヒンジ → 上下の棒 → 肩当て)。sty, stz: 差し込み口の位置(前後, 高さ)。"""
     plug = g.box("st_plug", (0, sty - 0.002, stz), (0.0078, 0.012, 0.0078), "anodized", bevel=0.0008)
+    collar = g.box("st_collar", (0, sty - 0.0075, stz + 0.002), (0.022, 0.006, 0.026), "anodized", bevel=0.0015)
     st_hinge = g.box("st_hinge", (0, sty - 0.014, stz + 0.004), (0.026, 0.016, 0.040), "paint", bevel=0.002)
     cut(st_hinge, cutters(holes_x([(sty - 0.014, stz + 0.016)], 0.0030)))
     top_a, top_b = (sty - 0.018, stz + 0.020), (sty - 0.194, stz + 0.048)
@@ -104,7 +105,7 @@ def brace_stock(sty, stz):
     cut(st_pad, cutters([g.box("c", (0, sty - 0.215, stz + 0.051 - i * 0.0085), (0.04, 0.005, 0.0030), "recess") for i in range(10)]))
     g.bevel(st_pad, 0.0012, 2)
     st_pins = [pin(sx * 0.0135, sty - 0.014, stz + 0.016, r=0.0036, mat="steel") for sx in (1, -1)]
-    return g.join("stock_tmp", [plug, st_hinge, top_bar, low_bar, st_plate, st_pad] + st_pins)
+    return g.join("stock_tmp", [plug, collar, st_hinge, top_bar, low_bar, st_plate, st_pad] + st_pins)
 
 
 def stock_socket(sty, stz):
@@ -117,16 +118,17 @@ def stock_socket(sty, stz):
 # ======================= 近接(下のレール) =======================
 def rail_clamp(y0, y1, rail_top, rail_bot):
     """レールをはさむ金具(下が近接パーツの土台)。"""
-    c = g.box("m_clamp", (0, (y0 + y1) / 2, rail_bot - 0.003), (0.026, y1 - y0, 0.012), "anodized", bevel=0.0015)
+    c = g.box("m_clamp", (0, (y0 + y1) / 2, rail_bot - 0.005), (0.028, y1 - y0, 0.016), "anodized", bevel=0.0018)
+    band = g.box("m_clamp_band", (0, y0 + 0.004, rail_bot - 0.005), (0.0292, 0.004, 0.0168), "paint", bevel=0.0008)
     side = [g.box("m_clamp_side", (sx * 0.0125, (y0 + y1) / 2, rail_top - 0.003), (0.003, y1 - y0 - 0.004, 0.008), "anodized", bevel=0.0008)
             for sx in (1, -1)]
     screw = g.tube_x("m_screw", (0.0140, (y0 + y1) / 2, rail_bot - 0.002), 0.002, 0.0030, "steel_worn", segments=6)
-    return [c, screw] + side
+    return [c, band, screw] + side
 
 
 def bayonet(rf, rail_top, rail_bot):
     """銃剣(握り → つば → 幅広で先を斜めに切った刃)。rf: レールの前端。"""
-    bz = rail_bot - 0.011
+    bz = rail_bot - 0.014
     handle = g.box("bay_handle", (0, rf - 0.005, bz), (0.012, 0.024, 0.014), "polymer", bevel=0.003)
     grooves = [g.box("bay_groove", (0, rf - 0.013 + i * 0.005, bz - 0.0072), (0.010, 0.0022, 0.0016), "polymer", bevel=0.0006) for i in range(4)]
     guard = g.box("bay_guard", (0, rf + 0.0085, bz - 0.001), (0.017, 0.004, 0.030), "anodized", bevel=0.0012)
@@ -151,7 +153,7 @@ def drill(rf, rail_top, rail_bot):
     g.bevel(motor, 0.0006, 2, angle=50)
     cap = g.tube_y("dr_cap", rf - 0.042, rf - 0.033, 0.016, "rubber", z=dz, segments=32)
     band = g.tube_y("dr_band", rf + 0.001, rf + 0.015, 0.0232, "paint", z=dz, segments=40)
-    neck = g.box("dr_neck", (0, rf - 0.015, rail_bot - 0.006), (0.018, 0.026, 0.010), "anodized", bevel=0.002)
+    neck = g.box("dr_neck", (0, rf - 0.013, rail_bot - 0.010), (0.024, 0.032, 0.016), "anodized", bevel=0.0025)
     chuck = g.tube_y("dr_chuck", rf + 0.031, rf + 0.057, 0.0160, "steel_bright", z=dz, segments=32, radius1=0.0120)
     g.bevel(chuck, 0.0008, 2)
     knurl = knurl_ring("dr_k", (0, rf + 0.042, dz), "y", 0.0150, 0.012, "steel_bright", n=24)

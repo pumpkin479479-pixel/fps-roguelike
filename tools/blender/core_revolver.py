@@ -116,7 +116,7 @@ g.cut(frame_body, g.box("c", (-0.022, 0.057, 0.008), (0.020, 0.0092, 0.020), "re
 g.bevel(frame_body, 0.0030, 3, angle=40)  # 丸めの面取り(角に光が回って箱に見えにくい)
 # シリンダーの周りの黒い輪(左右の側面に少し浮かせる)。窓とクレーンの切り欠きで切る
 _rc = (CYL_Y0 + 0.020, CYL_AXIS_Z)
-cyl_ring = hollow_tube_y("cyl_ring", -(FW / 2 + 0.0005), FW / 2 + 0.0005, 0.0268, 0.0245, "anodized", segments=56)
+cyl_ring = hollow_tube_y("cyl_ring", -(FW / 2 + 0.0005), FW / 2 + 0.0005, 0.0322, 0.0300, "anodized", segments=56)
 cyl_ring.data.transform(Matrix.Translation((0, _rc[0], _rc[1])) @ Matrix.Rotation(math.pi / 2, 4, "Z"))
 g.cut(cyl_ring, g.box("c", (0, (WIN_Y0 + WIN_Y1) / 2, (WIN_Z0 + WIN_Z1) / 2), (0.05, WIN_Y1 - WIN_Y0 + 0.002, WIN_Z1 - WIN_Z0 + 0.002), "recess"))
 g.cut(cyl_ring, capsule_y("c", WIN_Y1 - 0.001, 0.0615, 0.0068, "recess"))
@@ -135,7 +135,7 @@ latch = g.box("cylinder_latch", (-(FW / 2 + 0.0015), 0.002, 0.031), (0.006, 0.01
 screws = [g.tube_x(f"side_screw_{i}", (sx * (FW / 2 + 0.0003), py, pz), 0.002, 0.0026, "steel_worn", segments=14)
           for i, (sx, py, pz) in enumerate([(1, -0.020, 0.024), (1, 0.004, 0.005), (1, 0.062, 0.030), (-1, -0.020, 0.024)])]
 # ストックの差し込み口(グリップ背面の上。コア共通の規格)
-STOCK_P = (0, -0.045, 0.004)
+STOCK_P = (0, -0.043, 0.004)
 sock = cp.stock_socket(STOCK_P[1], STOCK_P[2])
 sock_base = g.prism("stock_base", [(-0.031, 0.024), (-0.0395, 0.020), (-0.045, -0.006), (-0.042, -0.012), (-0.033, -0.008)],
                     0.020, "anodized", bevel=0.0015)
@@ -181,7 +181,13 @@ RAIL_BOT = RAIL_TOP - 0.0065
 RAIL_FRONT = BARREL_Y1 - 0.004
 lug_rail = rail("lug_rail", 0.122, RAIL_FRONT, 0.0, mat="anodized")
 flip_down(lug_rail, RAIL_TOP)
-barrel_all = g.join("barrel", [barrel, rib, lug, bore, lug_rail])
+# 銃身の付け根の段: フレームと同じ色の太い襟(中央の量感を前へつなぐ)
+_cz0, _cz1 = LUG_Z0 - 0.0025, RIB_TOP + 0.0015
+collar = g.loft("barrel_collar", [g.ring_y(y, (_cz0 + _cz1) / 2, RR(w, _cz1 - _cz0, 0.0065, 4)) for (y, w) in
+                                  ((BARREL_Y0 + 0.008, 0.0232), (BARREL_Y0 + 0.014, 0.0232), (BARREL_Y0 + 0.017, 0.0200))],
+                "paint", smooth_angle=40)
+g.bevel(collar, 0.0008, 2, angle=50)
+barrel_all = g.join("barrel", [barrel, rib, lug, bore, lug_rail, collar])
 # 照星は別ノード。ハンターバレル(先に照星を付け直す)と2連キャノン(照星をふさぐ)のときは消す(gun_visual.gd の hidewhen_)
 core_fs = g.join("front_sight", [front_sight, sight_dot])
 fs_holder = g.empty("hidewhen_barrel_BD", (0, FRONT_Y, RIB_TOP))
