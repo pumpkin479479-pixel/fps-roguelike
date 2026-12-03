@@ -5,7 +5,8 @@ const HELP := """[操作]  F1 で表示切替
 WASD 移動 / Shift ダッシュ / Space ジャンプ(空中でもう1回)
 Ctrl か C  スライディング(走りながら) / Q か Alt  回避
 左クリック 射撃 / 右クリック 構える / R リロード
-1・2・ホイール 持ち替え / E 銃を拾う(2丁まで、3丁目は入れ替え)
+1・2・ホイール 持ち替え / E 銃を拾う(2丁まで、3丁目は入れ替え) / X 見ている銃を分解
+Tab パーツの付け替え / V 近接(銃剣・ドリルを付けたとき)
 F3 弾幕ショー / F4 銃を1丁落とす / F5 持っている銃を観察台で見る / Esc マウス解放"""
 
 var _player: Player
@@ -83,12 +84,18 @@ func _process(dt: float) -> void:
 	var h := _player.holder
 	var g := h.gun()
 	if g:
-		var ammo := "リロード中…" if h.reloading else "%d / %d" % [g.ammo, g.magazine]
+		var ammo := ("高速リロード中…" if h.fast_reload else "リロード中…") if h.reloading else "%d / %d" % [g.ammo, g.magazine]
+		if g.ammo_per_shot > 1 and not h.reloading:
+			ammo += "  (あと %d 回)" % ceili(float(g.ammo) / g.ammo_per_shot)
+		if g.spinup > 0.0:
+			ammo += "  回転 " + "|".repeat(roundi(h.spin * 10)) + ".".repeat(10 - roundi(h.spin * 10))
+		if h.drilling:
+			ammo += "  ドリル!!" if g.ammo <= 0 else "  ドリル"
 		var slots := ""
 		for k in h.slots.size():
 			slots += ("[%d] %s   " if k == h.current else " %d  %s   ") % [k + 1, h.slots[k].display_name()]
 		var charge := ""
-		if g.type.fire_mode == GunType.FireMode.CHARGE:
+		if g.fire_mode == GunType.FireMode.CHARGE:
 			charge = "\nチャージ " + "|".repeat(roundi(h.charge * 20)) + ".".repeat(20 - roundi(h.charge * 20))
 		_gun.text = "%s\n%s  %s%s\n%s" % [slots, g.display_name(), ammo, charge, "\n".join(g.stat_lines())]
 		_gun.modulate = Color.WHITE

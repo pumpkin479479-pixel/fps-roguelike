@@ -191,6 +191,9 @@ func _update_camera(dt: float) -> void:
 	var fov := BASE_FOV + clampf((hs - WALK_SPEED) * 0.9, 0.0, 14.0)
 	if holder.aiming:
 		fov -= 33.0  # 構えると少しズーム
+		var g := holder.gun()
+		if g:
+			fov -= g.ads_zoom  # スコープはさらにズーム
 	camera.fov = lerpf(camera.fov, fov, clampf(dt * 10.0, 0, 1))
 	var tilt := deg_to_rad(-6.0) if state == State.SLIDE else 0.0
 	camera.rotation.z = lerpf(camera.rotation.z, tilt, clampf(dt * 10.0, 0, 1))
@@ -199,6 +202,18 @@ func _update_camera(dt: float) -> void:
 		var back := minf(_recoil_pitch, dt * 10.0 * maxf(_recoil_pitch, 0.02))
 		_recoil_pitch -= back
 		head.rotation.x -= back
+
+
+## 銃剣の突き: 向いている方向へ踏み込む(空中でも水平に)
+func lunge(speed: float) -> void:
+	var f := -global_basis.z
+	f.y = 0
+	f = f.normalized()
+	var h := Vector3(velocity.x, 0, velocity.z)
+	if h.dot(f) < speed:
+		h += f * (speed - maxf(h.dot(f), 0.0))
+	velocity.x = h.x
+	velocity.z = h.z
 
 
 ## 撃つたびに GunHolder から呼ばれる。視点を跳ね上げ、少しずつ戻す

@@ -12,6 +12,8 @@ enum FireMode { AUTO, SEMI, CHARGE }
 @export var reference := ""
 @export_enum("古式", "19世紀", "世界大戦期", "冷戦期", "現代", "未来") var era := 0
 @export var fire_mode := FireMode.AUTO
+## 拡張パーツの組(GunParts の core)。空なら付け替えできない旧来の銃
+@export var core_id := ""
 
 @export_group("性能")
 @export var damage := 10.0
