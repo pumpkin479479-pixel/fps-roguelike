@@ -24,6 +24,8 @@ var _hurt: ColorRect
 var _hurt_a := 0.0
 var _toast: Label
 var _toast_t := 0.0
+## 被弾方向の表示(画面中央のまわりの赤い弧)
+var _arrows: HitArrows
 
 
 func setup(p: Player, bm: BulletManager, range_node: Node) -> void:
@@ -54,6 +56,11 @@ func _ready() -> void:
 	add_child(_cross)
 
 	_player.damaged.connect(func(_a): _hurt_a = 0.35)
+	_arrows = HitArrows.new()
+	_arrows.player = _player
+	_arrows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_arrows)
+	_player.hit_from.connect(_arrows.add)
 
 
 func _label(pos: Vector2, size: int) -> Label:
@@ -141,6 +148,8 @@ func _process(dt: float) -> void:
 	_toast.reset_size()
 	_toast.position = Vector2((vp.x - _toast.size.x) * 0.5, vp.y * 0.22)
 	_cross.position = vp * 0.5
+	_arrows.position = vp * 0.5
+	_arrows.tick(dt)
 
 	_hurt_a = maxf(0.0, _hurt_a - dt)
 	_hurt.color.a = _hurt_a
@@ -159,3 +168,32 @@ class Crosshair extends Control:
 			draw_line(d * gap, d * (gap + 10.0), Color.BLACK, 4.0)
 			draw_line(d * gap, d * (gap + 10.0), c, 2.0)
 		draw_circle(Vector2.ZERO, 2.0, c)
+
+
+## 被弾した向きを、画面中央のまわりの赤い弧で 1 秒ほど出す(どこから撃たれたか分かるように)
+class HitArrows extends Control:
+	var player: Node3D
+	var _hits: Array = []   # [どこから, 残り時間]
+
+	func add(from: Vector3) -> void:
+		_hits.append([from, 1.0])
+		if _hits.size() > 6:
+			_hits.pop_front()
+
+	func tick(dt: float) -> void:
+		for h in _hits:
+			h[1] -= dt
+		_hits = _hits.filter(func(h): return h[1] > 0.0)
+		queue_redraw()
+
+	func _draw() -> void:
+		if player == null:
+			return
+		for h in _hits:
+			var to: Vector3 = (h[0] as Vector3) - player.global_position
+			var local := player.global_basis.inverse() * to
+			# 前(-z)が画面の上
+			var a := atan2(local.x, -local.z) - PI * 0.5
+			var col := Color(1.0, 0.15, 0.1, 0.85 * clampf(float(h[1]) * 1.5, 0.0, 1.0))
+			draw_arc(Vector2.ZERO, 110.0, a - 0.35, a + 0.35, 16, Color(0, 0, 0, col.a * 0.6), 10.0)
+			draw_arc(Vector2.ZERO, 110.0, a - 0.35, a + 0.35, 16, col, 6.0)

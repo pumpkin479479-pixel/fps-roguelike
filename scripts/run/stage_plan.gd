@@ -8,13 +8,19 @@ extends RefCounted
 ##   部屋 … 中くらい。宝箱や置いてある銃が出やすい
 ##   広間 … 広い。敵が多く、重装も出る
 ##   中ボス / ボス … 広い闘技場。倒すと報酬の3択(ボスはステージクリア)
+## ボスの部屋以外には、ときどき高低差を混ぜる(アリーナ系 FPS のように坂で上り下りする):
+##   張り出し … 壁ぎわの高い通路(高さ DECK_H)。端の坂から上がれる
+##   高台     … 部屋の中ほどの高い台。1辺に坂
+##   くぼみ   … 床より PIT_D 低い所。中の坂で出入りする
 ##
 ## 区画 = {
 ##   type, rect: [x0, z0, x1, z1](x0 < x1, z0 < z1), openings: [[辺, 中心]](辺は "n" "s" "e" "w"),
 ##   boxes: [[中心, 大きさ]], enemies: [[種類, 位置]], boss: "" / "mid" / "boss",
 ##   chest: 位置 か null, guns: [[位置, 銃種 id, seed]], fury,
+##   decks: [[中心, 大きさ]](上に乗れる高い台), ramps: [[低い端, 高い端, 幅]](坂の上面の中心線),
+##   pit: [x0, z0, x1, z1] か null(くぼみ。底の高さは -PIT_D),
 ## }
-## 位置はすべてワールド座標。床の高さは 0。
+## 位置はすべてワールド座標。床の高さは 0(高台の上・くぼみの中は height_at で求める)。
 
 const OPEN_W := 8.0
 ## 区画の並び。* の所は候補からランダム
@@ -23,10 +29,10 @@ const FILL := ["room", "hall", "corridor", "hall"]
 ## 区画の大きさ [短い辺の範囲, 長い辺の範囲](m)。通路は進む向きに長い
 const SIZES := {
 	"start": [[14, 14], [14, 14]],
-	"corridor": [[13, 16], [26, 36]],
-	"room": [[28, 34], [28, 36]],
-	"hall": [[40, 48], [42, 52]],
-	"mid": [[44, 44], [46, 46]],
+	"corridor": [[16, 20], [30, 40]],
+	"room": [[36, 42], [36, 46]],
+	"hall": [[50, 56], [54, 62]],
+	"mid": [[48, 48], [52, 52]],
 	"boss": [[52, 52], [54, 54]],
 }
 ## 敵どうしの間隔(m)
@@ -35,6 +41,16 @@ const MIN_GAP := 8.0
 const BOSS_HP := {"mid": 5.0, "boss": 11.0}
 const BOSS_FURY := {"mid": 1.4, "boss": 1.8}
 const BOSS_SIZE := {"mid": 1.8, "boss": 2.6}
+## 高低差: 高い台の高さ、くぼみの深さ、坂の長さ(水平)と幅、張り出しの奥行き
+const DECK_H := 3.5
+const PIT_D := 3.0
+const RAMP_RUN := 8.0
+const RAMP_W := 3.5
+const BALCONY_D := 5.0
+## 区画の種類ごとの出やすさ [張り出し, 高台, くぼみ]
+const STRUCT_CHANCE := {
+	"room": [0.5, 0.25, 0.35], "hall": [0.7, 0.6, 0.45], "mid": [0.6, 0.5, 0.0],
+}
 
 
 static func make(seed_val: int) -> Array:
@@ -55,7 +71,8 @@ static func _try(seed_val: int, attempt: int) -> Array:
 		var type: String = LAYOUT[i]
 		if type == "*":
 			type = FILL[rng.randi() % FILL.size()]
-		var seg := {"type": type, "openings": [], "boxes": [], "enemies": [], "boss": "", "chest": null, "guns": [], "fury": 1.0}
+		var seg := {"type": type, "openings": [], "boxes": [], "enemies": [], "boss": "", "chest": null, "guns": [], "fury": 1.0,
+			"decks": [], "ramps": [], "pit": null}
 		if i == 0:
 			seg.rect = [-7.0, -7.0, 7.0, 7.0]
 		else:
@@ -167,8 +184,12 @@ static func _fill(seg: Dictionary, i: int, n: int, rng: RandomNumberGenerator, s
 	if path.size() == 1:
 		path.append(center(seg))
 
+	# 高低差(ボスの部屋と通路以外)
+	_structures(seg, rng, path, doors)
+	var blocked := _footprints(seg, 1.5)
+
 	# 遮蔽物: 開口のそばと、開口どうしを結ぶ線の上は空ける(必ず通れるように)
-	var want := {"start": 0, "corridor": 4, "room": 8, "hall": 14, "mid": 10, "boss": 12}[type] as int
+	var want := {"start": 0, "corridor": 5, "room": 10, "hall": 16, "mid": 10, "boss": 12}[type] as int
 	var tries := 0
 	while seg.boxes.size() < want and tries < want * 15:
 		tries += 1
@@ -184,6 +205,10 @@ static func _fill(seg: Dictionary, i: int, n: int, rng: RandomNumberGenerator, s
 		if not _clear_of_path(c, size, path, doors):
 			continue
 		var ok := true
+		var fp := [c.x - size.x * 0.5, c.z - size.z * 0.5, c.x + size.x * 0.5, c.z + size.z * 0.5]
+		for b in blocked:
+			if _rects_touch(fp, b):
+				ok = false
 		for b in seg.boxes:
 			if Vector2(b[0].x, b[0].z).distance_to(Vector2(c.x, c.z)) < (maxf(size.x, size.z) + maxf(b[1].x, b[1].z)) * 0.5 + 1.5:
 				ok = false
@@ -194,24 +219,30 @@ static func _fill(seg: Dictionary, i: int, n: int, rng: RandomNumberGenerator, s
 	# 敵: 種類ごとの数。奥ほど多く、重装も混ざる
 	var shooters := 0
 	var heavies := 0
+	var chargers := 0
 	match type:
 		"corridor":
 			shooters = 2 + int(depth * 2.0)
+			chargers = 1 if depth > 0.3 and rng.randf() < 0.5 else 0
 		"room":
-			shooters = 3 + int(depth * 2.0)
+			shooters = 2 + int(depth * 2.0)
 			heavies = 1 if depth > 0.5 and rng.randf() < 0.5 else 0
+			chargers = 1 + int(depth * 1.5)
 		"hall":
-			shooters = 4 + int(depth * 3.0)
+			shooters = 3 + int(depth * 3.0)
 			heavies = 1 + (1 if depth > 0.6 else 0)
+			chargers = 2 + int(depth * 1.5)
 		"mid":
 			shooters = 2
+			chargers = 2
 		"boss":
-			shooters = 3
+			shooters = 2
 			heavies = 1
+			chargers = 2
 	seg.fury = 1.0 + depth * 0.25
-	for k in shooters + heavies:
-		var kind := Enemy.Kind.SHOOTER if k < shooters else Enemy.Kind.HEAVY
-		seg.enemies.append([kind, _enemy_pos(r, rng, doors, seg.enemies)])
+	for k in shooters + heavies + chargers:
+		var kind := Enemy.Kind.SHOOTER if k < shooters else (Enemy.Kind.HEAVY if k < shooters + heavies else Enemy.Kind.CHARGER)
+		seg.enemies.append([kind, _enemy_pos(seg, kind, rng, doors, seg.enemies)])
 	if type == "mid" or type == "boss":
 		seg.boss = type
 		var c := center(seg)
@@ -219,11 +250,12 @@ static func _fill(seg: Dictionary, i: int, n: int, rng: RandomNumberGenerator, s
 
 	# 宝箱: 部屋は 60%、広間は 40%、通路は 15%(壁ぎわ)
 	var chest_chance := {"room": 0.6, "hall": 0.4, "corridor": 0.15}.get(type, 0.0) as float
+	var spots := _footprints(seg, 1.0)
 	if rng.randf() < chest_chance:
-		seg.chest = _wall_spot(r, rng, doors)
+		seg.chest = _wall_spot(r, rng, doors, spots)
 	# 置いてある銃: 部屋と広間で 35%
 	if (type == "room" or type == "hall") and rng.randf() < 0.35:
-		seg.guns.append([_wall_spot(r, rng, doors), "", rng.randi()])
+		seg.guns.append([_wall_spot(r, rng, doors, spots), "", rng.randi()])
 
 
 ## 箱が開口のそばや通り道をふさがないか
@@ -242,10 +274,22 @@ static func _clear_of_path(c: Vector3, size: Vector3, path: Array, doors: Array)
 
 
 ## 敵の位置: 開口から離し、ほかの敵とも MIN_GAP 以上あける(全員が弾を撃つので固まると避けきれない)
-static func _enemy_pos(r: Array, rng: RandomNumberGenerator, doors: Array, others: Array) -> Vector3:
+## 浮く敵は足元の床(高台の上・くぼみの中も)から 1.8〜3.6m、突撃は床の上
+static func _enemy_pos(seg: Dictionary, kind: Enemy.Kind, rng: RandomNumberGenerator, doors: Array, others: Array) -> Vector3:
+	var r: Array = seg.rect
+	var boxes: Array = seg.boxes.map(func(b): return [b[0].x - b[1].x * 0.5 - 0.8, b[0].z - b[1].z * 0.5 - 0.8, b[0].x + b[1].x * 0.5 + 0.8, b[0].z + b[1].z * 0.5 + 0.8])
 	for k in 40:
-		var p := Vector3(rng.randf_range(r[0] + 3, r[2] - 3), rng.randf_range(2.0, 5.0), rng.randf_range(r[1] + 3, r[3] - 3))
+		var p := Vector3(rng.randf_range(r[0] + 3, r[2] - 3), 0.0, rng.randf_range(r[1] + 3, r[3] - 3))
+		var ground := height_at(seg, p.x, p.z)
+		if kind == Enemy.Kind.CHARGER:
+			p.y = ground + Enemy.CH_HEIGHT
+		else:
+			p.y = ground + rng.randf_range(1.8, 3.6) + (1.0 if kind == Enemy.Kind.HEAVY else 0.0)
 		var near := false
+		# 箱の中に立たない(浮く敵は箱より高ければよい)
+		for b in boxes:
+			if p.x > b[0] and p.x < b[2] and p.z > b[1] and p.z < b[3] and (kind == Enemy.Kind.CHARGER or p.y < 6.5):
+				near = true
 		for d in doors:
 			if Vector2(p.x, p.z).distance_to(Vector2(d.x, d.z)) < 9.0:
 				near = true
@@ -254,11 +298,12 @@ static func _enemy_pos(r: Array, rng: RandomNumberGenerator, doors: Array, other
 				near = true
 		if not near:
 			return p
-	return Vector3((r[0] + r[2]) * 0.5, 3.0, (r[1] + r[3]) * 0.5)
+	var c := center(seg)
+	return Vector3(c.x, height_at(seg, c.x, c.z) + (Enemy.CH_HEIGHT if kind == Enemy.Kind.CHARGER else 3.0), c.z)
 
 
-## 壁ぎわの空いた所(宝箱・銃を置く)
-static func _wall_spot(r: Array, rng: RandomNumberGenerator, doors: Array) -> Vector3:
+## 壁ぎわの空いた所(宝箱・銃を置く)。高い台やくぼみの所は避ける
+static func _wall_spot(r: Array, rng: RandomNumberGenerator, doors: Array, avoid: Array = []) -> Vector3:
 	for k in 20:
 		var side := rng.randi() % 4
 		var p: Vector3
@@ -271,6 +316,200 @@ static func _wall_spot(r: Array, rng: RandomNumberGenerator, doors: Array) -> Ve
 		for d in doors:
 			if Vector2(p.x, p.z).distance_to(Vector2(d.x, d.z)) < 5.0:
 				ok = false
+		for a in avoid:
+			if p.x > a[0] and p.x < a[2] and p.z > a[1] and p.z < a[3]:
+				ok = false
 		if ok:
 			return p
 	return Vector3((r[0] + r[2]) * 0.5, 0, (r[1] + r[3]) * 0.5)
+
+
+
+# ======================= 高低差 =======================
+
+## 足元の高さ(高い台の上なら台の高さ、坂なら途中の高さ、くぼみなら底)。箱(遮蔽物)は数えない
+static func height_at(seg: Dictionary, x: float, z: float) -> float:
+	var h := 0.0
+	if seg.pit != null:
+		var p: Array = seg.pit
+		if x > p[0] and x < p[2] and z > p[1] and z < p[3]:
+			h = -PIT_D
+	for d in seg.decks:
+		var c: Vector3 = d[0]
+		var sz: Vector3 = d[1]
+		if absf(x - c.x) < sz.x * 0.5 and absf(z - c.z) < sz.z * 0.5:
+			h = maxf(h, c.y + sz.y * 0.5)
+	for rp in seg.ramps:
+		var a: Vector3 = rp[0]
+		var b: Vector3 = rp[1]
+		var ab := Vector2(b.x - a.x, b.z - a.z)
+		var t := Vector2(x - a.x, z - a.z).dot(ab) / ab.length_squared()
+		var side := absf(Vector2(x - a.x, z - a.z).cross(ab.normalized()))
+		if t >= 0.0 and t <= 1.0 and side < float(rp[2]) * 0.5:
+			h = maxf(h, lerpf(a.y, b.y, t)) if a.y >= 0.0 else lerpf(a.y, b.y, t)
+	return h
+
+
+## 高い台・坂・くぼみが床に占める四角(margin だけ広げる)
+static func _footprints(seg: Dictionary, margin: float) -> Array:
+	var out: Array = []
+	for d in seg.decks:
+		var c: Vector3 = d[0]
+		var sz: Vector3 = d[1]
+		out.append([c.x - sz.x * 0.5 - margin, c.z - sz.z * 0.5 - margin, c.x + sz.x * 0.5 + margin, c.z + sz.z * 0.5 + margin])
+	for rp in seg.ramps:
+		out.append(_ramp_rect(rp, margin))
+	if seg.pit != null:
+		var p: Array = seg.pit
+		out.append([p[0] - margin, p[1] - margin, p[2] + margin, p[3] + margin])
+	return out
+
+
+static func _ramp_rect(rp: Array, margin: float) -> Array:
+	var a: Vector3 = rp[0]
+	var b: Vector3 = rp[1]
+	var hw: float = float(rp[2]) * 0.5
+	var along_x := absf(b.x - a.x) > absf(b.z - a.z)
+	var wx := margin + (0.0 if along_x else hw)
+	var wz := margin + (hw if along_x else 0.0)
+	return [minf(a.x, b.x) - wx, minf(a.z, b.z) - wz, maxf(a.x, b.x) + wx, maxf(a.z, b.z) + wz]
+
+
+static func _rects_touch(a: Array, b: Array) -> bool:
+	return a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]
+
+
+## 四角が開口のそばや通り道(開口どうしを結ぶ線)にかからないか
+static func _rect_clear(rc: Array, path: Array, doors: Array, gap: float) -> bool:
+	var grown := [rc[0] - gap, rc[1] - gap, rc[2] + gap, rc[3] + gap]
+	for d in doors:
+		var dd := [d.x - 4.5, d.z - 4.5, d.x + 4.5, d.z + 4.5]
+		if _rects_touch(grown, dd):
+			return false
+	for k in path.size() - 1:
+		var a := Vector2(path[k].x, path[k].z)
+		var b := Vector2(path[k + 1].x, path[k + 1].z)
+		var steps := int(a.distance_to(b) / 0.5) + 1
+		for s in steps + 1:
+			var p := a.lerp(b, float(s) / steps)
+			if p.x > grown[0] and p.x < grown[2] and p.y > grown[1] and p.y < grown[3]:
+				return false
+	return true
+
+
+## 張り出し・高台・くぼみを置く(置けなければ無し)
+static func _structures(seg: Dictionary, rng: RandomNumberGenerator, path: Array, doors: Array) -> void:
+	var chance: Array = STRUCT_CHANCE.get(seg.type, [0.0, 0.0, 0.0])
+	var r: Array = seg.rect
+	if rng.randf() < chance[0]:
+		# 張り出し: 開口の無い辺の壁ぎわ。片方の角から伸び、先に坂
+		var sides := ["n", "s", "e", "w"].filter(func(sd): return not seg.openings.any(func(op): return op[0] == sd))
+		for t in 4:
+			if sides.is_empty():
+				break
+			var sd: String = sides[rng.randi() % sides.size()]
+			sides.erase(sd)
+			if _balcony(seg, sd, rng, path, doors):
+				break
+	if rng.randf() < chance[1]:
+		for t in 12:
+			if _platform(seg, rng, path, doors):
+				break
+	if rng.randf() < chance[2]:
+		for t in 12:
+			if _pit(seg, rng, path, doors):
+				break
+
+
+## 辺 sd に沿った座標(u: 辺に沿う、v: 壁から内へ)をワールドへ
+static func _side_pos(r: Array, sd: String, u: float, v: float, y: float) -> Vector3:
+	match sd:
+		"n": return Vector3(u, y, r[1] + v)
+		"s": return Vector3(u, y, r[3] - v)
+		"w": return Vector3(r[0] + v, y, u)
+		_: return Vector3(r[2] - v, y, u)
+
+
+static func _balcony(seg: Dictionary, sd: String, rng: RandomNumberGenerator, path: Array, doors: Array) -> bool:
+	var r: Array = seg.rect
+	var horizontal := sd == "n" or sd == "s"
+	var u0: float = r[0] if horizontal else r[1]
+	var u1: float = r[2] if horizontal else r[3]
+	var length := u1 - u0
+	var b := clampf(length * rng.randf_range(0.4, 0.55), 10.0, length - RAMP_RUN - 6.0)
+	if b < 8.0:
+		return false
+	# 左の角から伸ばすか、右の角からか
+	var from_low := rng.randf() < 0.5
+	var ua := u0 if from_low else u1 - b
+	var ub := ua + b
+	var ramp_top := ub if from_low else ua
+	var ramp_low := ramp_top + (RAMP_RUN if from_low else -RAMP_RUN)
+	var c := _side_pos(r, sd, (ua + ub) * 0.5, BALCONY_D * 0.5, DECK_H * 0.5)
+	var size := Vector3(b, DECK_H, BALCONY_D) if horizontal else Vector3(BALCONY_D, DECK_H, b)
+	var ramp := [_side_pos(r, sd, ramp_low, RAMP_W * 0.5, 0.0), _side_pos(r, sd, ramp_top, RAMP_W * 0.5, DECK_H), RAMP_W]
+	var deck_rc := [c.x - size.x * 0.5, c.z - size.z * 0.5, c.x + size.x * 0.5, c.z + size.z * 0.5]
+	if not _rect_clear(deck_rc, path, doors, 2.0) or not _rect_clear(_ramp_rect(ramp, 0.0), path, doors, 2.0):
+		return false
+	seg.decks.append([c, size])
+	seg.ramps.append(ramp)
+	return true
+
+
+static func _platform(seg: Dictionary, rng: RandomNumberGenerator, path: Array, doors: Array) -> bool:
+	var r: Array = seg.rect
+	var w := rng.randf_range(7.0, 10.0)
+	var d := rng.randf_range(7.0, 10.0)
+	var h := DECK_H - 0.5
+	var c := Vector3(rng.randf_range(r[0] + 4 + w * 0.5, r[2] - 4 - w * 0.5), h * 0.5,
+		rng.randf_range(r[1] + 4 + d * 0.5, r[3] - 4 - d * 0.5))
+	if r[2] - r[0] < w + 8 + RAMP_RUN or r[3] - r[1] < d + 8 + RAMP_RUN:
+		return false
+	# 坂はどれか1辺の真ん中から外へ
+	var dirs := [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]
+	var dir: Vector3 = dirs[rng.randi() % 4]
+	var edge := c + Vector3(dir.x * w * 0.5, 0, dir.z * d * 0.5)
+	var ramp := [Vector3(edge.x, 0, edge.z) + dir * RAMP_RUN, Vector3(edge.x, h, edge.z), RAMP_W]
+	var rc := [c.x - w * 0.5, c.z - d * 0.5, c.x + w * 0.5, c.z + d * 0.5]
+	var rr := _ramp_rect(ramp, 0.0)
+	if rr[0] < r[0] + 1 or rr[2] > r[2] - 1 or rr[1] < r[1] + 1 or rr[3] > r[3] - 1:
+		return false
+	for f in _footprints(seg, 3.0):
+		if _rects_touch(rc, f) or _rects_touch(rr, f):
+			return false
+	if not _rect_clear(rc, path, doors, 2.0) or not _rect_clear(rr, path, doors, 2.0):
+		return false
+	seg.decks.append([c, Vector3(w, h, d)])
+	seg.ramps.append(ramp)
+	return true
+
+
+static func _pit(seg: Dictionary, rng: RandomNumberGenerator, path: Array, doors: Array) -> bool:
+	var r: Array = seg.rect
+	var long := rng.randf_range(RAMP_RUN + 4.0, RAMP_RUN + 8.0)
+	var short := rng.randf_range(9.0, 12.0)
+	var along_x := rng.randf() < 0.5
+	var w := long if along_x else short
+	var d := short if along_x else long
+	if r[2] - r[0] < w + 6 or r[3] - r[1] < d + 6:
+		return false
+	var x0 := rng.randf_range(r[0] + 3, r[2] - 3 - w)
+	var z0 := rng.randf_range(r[1] + 3, r[3] - 3 - d)
+	var pit := [x0, z0, x0 + w, z0 + d]
+	for f in _footprints(seg, 3.0):
+		if _rects_touch(pit, f):
+			return false
+	if not _rect_clear(pit, path, doors, 2.0):
+		return false
+	# 坂は長い辺に沿って、片方の端(縁)から底へ。壁ぎわに寄せる
+	var hw := RAMP_W * 0.5
+	var ramp: Array
+	if along_x:
+		var z := z0 + hw
+		ramp = [Vector3(x0 + RAMP_RUN, -PIT_D, z), Vector3(x0, 0, z), RAMP_W]
+	else:
+		var x := x0 + hw
+		ramp = [Vector3(x, -PIT_D, z0 + RAMP_RUN), Vector3(x, 0, z0), RAMP_W]
+	seg.pit = pit
+	seg.ramps.append(ramp)
+	return true
