@@ -12,10 +12,12 @@ static func time_text(sec: float) -> String:
 static func summary(r: Dictionary, with_result := true) -> String:
 	if r.is_empty():
 		return ""
-	var reached: int = int(r.room) + 1
+	var progress := roundi(100.0 * int(r.room) / maxf(int(r.rooms) - 1, 1))
 	var lines := PackedStringArray()
 	var head := ("クリア  " if r.result == "clear" else "倒れた  ") if with_result else ""
-	lines.append("%s部屋 %d / %d  撃破 %d  %s" % [head, reached, int(r.rooms), int(r.kills), time_text(r.elapsed)])
+	var bosses: Array = r.get("bosses", [])
+	lines.append("%s進行 %d%%%s  撃破 %d  宝箱 %d  %s" % [head, progress, "  中ボス撃破" if bosses.has("mid") else "",
+		int(r.kills), (r.get("chests_opened", []) as Array).size(), time_text(r.elapsed)])
 	var names := PackedStringArray()
 	for it in r.picked:
 		var p := GunParts.get_part(it.id)
