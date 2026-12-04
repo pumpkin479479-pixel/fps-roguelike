@@ -7,6 +7,7 @@ Ctrl か C  スライディング(走りながら) / Q か Alt  回避
 左クリック 射撃 / 右クリック 構える / R リロード
 1・2・ホイール 持ち替え / E 銃を拾う(2丁まで、3丁目は入れ替え) / X 見ている銃を分解
 Tab パーツの付け替え / V 近接(銃剣・ドリルを付けたとき)
+右奥の出撃ゲートで E: ランに出る
 F6 敵を出す・消す / F3 弾幕ショー / F4 銃を1丁落とす / F5 持っている銃を観察台で見る / Esc マウス解放"""
 
 var _player: Player
@@ -64,6 +65,12 @@ func _label(pos: Vector2, size: int) -> Label:
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(l)
 	return l
+
+
+## 操作説明を差し替える(ランなど、試射場と操作が違う場面で)
+func set_help(text: String) -> void:
+	if _help:
+		_help.text = text
 
 
 ## 画面中央の上に一言出す(分解で得たパーツなど)

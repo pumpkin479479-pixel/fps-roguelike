@@ -114,6 +114,13 @@ func _input(event: InputEvent) -> void:
 
 
 func toggle() -> void:
+	# ランの戦闘中などは開けない(閉じるのはいつでも)
+	if not visible and _range.has_method("panel_lock_reason"):
+		var why: String = _range.call("panel_lock_reason")
+		if why != "":
+			if _range.has_method("notify"):
+				_range.call("notify", why)
+			return
 	visible = not visible
 	if visible:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

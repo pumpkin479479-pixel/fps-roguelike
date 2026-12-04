@@ -32,6 +32,8 @@ const SLOT_ORDER := ["barrel", "muzzle", "mag", "sight", "stock", "melee"]
 const ROLE_NAMES := ["伸ばす", "補う", "尖らせる"]
 enum Role { EXTEND, COMPENSATE, EXTREME }
 
+const CORE_NAMES := {"sparrow": "スパロウ", "hound": "ハウンド"}
+
 ## コアの性格(パネルに出す説明)
 const CORE_NOTES := {
 	"sparrow": "オートの拳銃。一発は軽いが、手数とリロードの速さで押す",

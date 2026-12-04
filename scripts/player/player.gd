@@ -36,6 +36,8 @@ const BASE_FOV := 85.0
 enum State { NORMAL, SLIDE, DODGE }
 
 @export var max_hp := 100.0
+## 倒れたらその場で復活する(試射場・拠点)。ランでは false にして died を受けて終わらせる
+var respawn_on_death := true
 
 var hp := 100.0
 var hit_radius := 0.5
@@ -160,7 +162,10 @@ func _physics_process(dt: float) -> void:
 	_update_camera(dt)
 
 	if global_position.y < -20.0:
+		var keep := hp
 		_respawn()
+		if not respawn_on_death:
+			hp = keep  # 落ちても体力は戻さない
 
 
 func _slide(dt: float, wish: Vector3, on_floor: bool) -> void:
@@ -231,9 +236,11 @@ func take_bullet_hit(amount: float) -> void:
 	hp -= amount
 	damaged.emit(amount)
 	if hp <= 0.0:
+		hp = 0.0
 		deaths += 1
 		died.emit()
-		_respawn()
+		if respawn_on_death:
+			_respawn()
 
 
 func _respawn() -> void:

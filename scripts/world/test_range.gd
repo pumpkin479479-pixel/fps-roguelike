@@ -22,6 +22,9 @@ var storm := false
 var enemies_on := true
 var _console: Node3D
 var _console_label: Label3D
+## 出撃ゲート(拠点だけ)。E でランに出る
+var _gate: Node3D
+const RUN_SCENE := "res://scenes/run.tscn"
 ## パーツの在庫 {パーツ id: 個数}
 var inventory := {}
 ## 試遊用: パーツを在庫に関係なく何でも付けられる
@@ -180,6 +183,63 @@ func _build_hub() -> void:
 	_console = RoomBuilder._box(self, Vector3(14, 0.7, 23), Vector3(1.2, 1.4, 0.8), metal)
 	_console_label = _sign("", Vector3(14, 2.3, 23), 56)
 	_update_console()
+	_build_gate()
+
+
+## 出撃ゲート: 右奥の角。E で今持っている銃を素の状態にしてランへ出る
+func _build_gate() -> void:
+	var gp := Vector3(25, 0, 24)
+	var frame := _flat(Color(0.2, 0.22, 0.26))
+	# 拠点の中央(-x 側)から見て正面になるよう、z 方向に開いた門にする
+	for sz in [-1.6, 1.6]:
+		RoomBuilder._box(self, gp + Vector3(0, 1.75, sz), Vector3(0.5, 3.5, 0.5), frame)
+	RoomBuilder._box(self, gp + Vector3(0, 3.7, 0), Vector3(0.5, 0.4, 3.7), frame)
+	var mi := MeshInstance3D.new()
+	var q := BoxMesh.new()
+	q.size = Vector3(0.1, 3.3, 2.7)
+	mi.mesh = q
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(1.0, 0.5, 0.2, 0.5)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.emission_enabled = true
+	m.emission = Color(1.0, 0.45, 0.15)
+	m.emission_energy_multiplier = 3.0
+	mi.material_override = m
+	mi.position = gp + Vector3(0, 1.75, 0)
+	add_child(mi)
+	_gate = mi
+	var glow := OmniLight3D.new()
+	glow.light_color = Color(1.0, 0.55, 0.25)
+	glow.light_energy = 3.0
+	glow.omni_range = 8.0
+	glow.position = gp + Vector3(-1.5, 2, 0)
+	add_child(glow)
+	var title := _sign("出撃ゲート [E]", gp + Vector3(0, 5.0, 0), 140)
+	title.modulate = Color(1.0, 0.75, 0.45)
+	_sign("今の2丁を素の状態で持って出る", gp + Vector3(0, 4.2, 0), 64)
+	# 直前のランの結果
+	if not RunState.last_result.is_empty():
+		var l := _sign("前回のラン\n" + RunHud.summary(RunState.last_result), gp + Vector3(-5.5, 3.2, 1.5), 40)
+		l.modulate = Color(0.6, 1.0, 0.7) if RunState.last_result.result == "clear" else Color(1.0, 0.65, 0.6)
+
+
+func _looking_at_gate() -> bool:
+	if _gate == null:
+		return false
+	var cam := _player.camera
+	var to := _gate.global_position - cam.global_position
+	return to.length() < 4.0 and (-cam.global_basis.z).dot(to.normalized()) > 0.6
+
+
+## ランに出る。持っている銃はパーツを外して持ち出す(パーツはランの中で集める)
+func start_run(seed_val := -1) -> void:
+	var guns: Array = []
+	for g in _player.holder.slots:
+		var d := GunLibrary.to_data(g)
+		d.parts = {}
+		guns.append(d)
+	RunState.start(seed_val if seed_val >= 0 else randi(), guns)
+	get_tree().change_scene_to_file.call_deferred(RUN_SCENE)
 
 
 ## 武器棚に銃を並べる。bare なら素の状態(パーツなし)
@@ -343,6 +403,9 @@ func _physics_process(_dt: float) -> void:
 	if Input.is_action_just_pressed("interact"):
 		if _looking_at_console():
 			set_enemies(not enemies_on)
+			return
+		if _looking_at_gate():
+			start_run()
 			return
 		var p := looked_pickup()
 		if p:
