@@ -4,6 +4,8 @@ extends Node3D
 ## カメラの子に置く。腕は出さず、銃だけが浮いて反動で跳ねる表現。
 
 signal gun_changed
+## 近接攻撃が当たった(ダメージ, 弾切れ中のドリルか)
+signal melee_hit(amount: float, boosted: bool)
 
 const MAX_SLOTS := 2
 const HIP_POS := Vector3(0.15, -0.21, -0.42)
@@ -34,10 +36,21 @@ var _kick := 0.0
 var _bolt: Node3D
 var _bolt_rest := Vector3.ZERO
 var _bolt_t := 1.0
+var _bolt_travel := 0.055
 var _eject: Node3D
 const BOLT_TRAVEL := 0.055
 ## リボルバーの撃鉄・シリンダー・振り出しリロード(モデルに "cylinder" がある銃だけ)
 var _rig: RevolverRig
+## ガトリングの回転(0〜1)。回っている銃身はモデルの "spin"(あれば)
+var spin := 0.0
+var _spin_node: Node3D
+var _spin_angle := 0.0
+## 近接: 次に振れるまでの時間、突きの動き(1 → 0)、ドリルが回っているか
+var _melee_cd := 0.0
+var _stab_t := 0.0
+var drilling := false
+## 今のリロードがスピードローダーを使ったか
+var fast_reload := false
 var _bm: BulletManager
 var _player: Player
 var _rng := RandomNumberGenerator.new()
@@ -64,6 +77,11 @@ func _ready() -> void:
 	position = HIP_POS
 
 
+## 手元に表示中の銃のモデル
+func view() -> Node3D:
+	return _view
+
+
 func gun() -> GunInstance:
 	return slots[current] if current < slots.size() else null
 
@@ -88,9 +106,27 @@ func switch_to(idx: int) -> void:
 	_equip()
 
 
+## パーツを付け替えたあとに見た目と性能を作り直す(持ち替えの下げは短く)。外れたパーツの id を返す
+func refresh_parts() -> PackedStringArray:
+	var g := gun()
+	if g == null:
+		return PackedStringArray()
+	var keep := _view.position if _view else Vector3.ZERO
+	_equip()
+	swap_left = 0.08
+	if _view:
+		_view.position = keep
+	return _removed
+
+
+var _removed := PackedStringArray()
+
+
 func _equip() -> void:
 	reloading = false
 	charge = 0.0
+	spin = 0.0
+	drilling = false
 	if _view:
 		_view.queue_free()
 	var g := gun()
@@ -98,8 +134,17 @@ func _equip() -> void:
 		return
 	_view = GunVisual.build_instance(g)
 	add_child(_view)
-	_muzzle = GunVisual.find_muzzle(_view)
+	# パーツの見た目。今の銃身に付かないパーツ(入れ子の枠)は外す
+	_removed = GunParts.drop_unattachable(_view, g)
+	var tip := GunParts.find_active(_view, "tip")
+	_muzzle = tip if tip else GunVisual.find_muzzle(_view)
+	_spin_node = GunParts.find_active(_view, "spin")
 	_bolt = _view.find_child("bolt", true, false) as Node3D
+	_bolt_travel = BOLT_TRAVEL
+	if _bolt == null:
+		# 拳銃はスライドが下がる(ガトリングのときは銃身が回るので動かさない)
+		_bolt = _view.find_child("slide", true, false) as Node3D
+		_bolt_travel = 0.022 if g.spinup <= 0.0 else 0.0
 	_bolt_rest = _bolt.position if _bolt else Vector3.ZERO
 	_bolt_t = 1.0
 	_eject = _view.find_child("ejection_port", true, false) as Node3D
@@ -107,8 +152,10 @@ func _equip() -> void:
 	if _rig:
 		_rig.set_loaded(g.ammo)
 	# モデルに照準点(ads_eye)があれば、構えたときに照準線が画面中央に来るよう位置を決める
-	var eye := _view.find_child("ads_eye", true, false) as Node3D
-	var post := _view.find_child("front_post_tip", true, false) as Node3D
+	# サイトの候補の中に目の位置があればそちらを優先(サイトごとに高さが違う)
+	var eye := GunParts.find_active(_view, "ads_eye")
+	# 照星で傾きを合わせるのはアイアンサイトのときだけ(光学サイトは銃身と平行に見る)
+	var post := GunParts.find_active(_view, "front_post_tip") if not g.parts.has("sight") else null
 	_ads_pitch = 0.0
 	if eye:
 		var inv := _view.global_transform.affine_inverse()
@@ -158,12 +205,40 @@ func _process(dt: float) -> void:
 	if not trigger:
 		_semi_ready = true
 
-	if not reloading and swap_left <= 0.0:
-		match g.type.fire_mode:
+	# 近接: V(銃剣は押した瞬間、ドリルは押している間)。弾切れのドリルは左クリックでも回る
+	_melee_cd -= dt
+	_stab_t = maxf(0.0, _stab_t - dt * 4.0)
+	var melee_key := Input.is_action_pressed("melee") and captured
+	var empty_drill := g.melee == "drill" and g.ammo <= 0 and trigger and not reloading
+	drilling = g.melee == "drill" and (melee_key or empty_drill) and swap_left <= 0.0
+	if drilling:
+		if reloading and melee_key:
+			_cancel_reload()
+		if _melee_cd <= 0.0:
+			_melee_cd = 1.0 / g.melee_rate
+			var boosted := g.ammo <= 0
+			_melee(g, g.melee_damage * (g.empty_melee_mult if boosted else 1.0), 3.0 if boosted else 2.6, boosted)
+	elif g.melee == "bayonet" and Input.is_action_just_pressed("melee") and captured and _melee_cd <= 0.0 and swap_left <= 0.0:
+		if reloading:
+			_cancel_reload()
+		_melee_cd = 1.0 / g.melee_rate
+		_stab_t = 1.0
+		_melee(g, g.melee_damage, 3.2, false)
+		if _player:
+			_player.lunge(7.0)
+
+	# ガトリング: 引き金を引いている間だけ回り、回るほど速く撃てる
+	if g.spinup > 0.0:
+		var want := trigger and not reloading and swap_left <= 0.0
+		spin = move_toward(spin, 1.0 if want else 0.0, dt / (g.spinup if want else g.spinup * 1.5))
+	var rpm_now := g.rpm * (lerpf(0.2, 1.0, spin * spin) if g.spinup > 0.0 else 1.0)
+
+	if not reloading and swap_left <= 0.0 and not drilling:
+		match g.fire_mode:
 			GunType.FireMode.AUTO:
 				while trigger and _cooldown <= 0.0 and g.ammo > 0:
 					_fire(g)
-					_cooldown += 60.0 / g.rpm
+					_cooldown += 60.0 / rpm_now
 			GunType.FireMode.SEMI:
 				if trigger and _semi_ready and _cooldown <= 0.0 and g.ammo > 0:
 					_semi_ready = false
@@ -178,7 +253,7 @@ func _process(dt: float) -> void:
 					charge = 0.0
 				else:
 					charge = 0.0
-		if g.ammo <= 0 and trigger and not reloading:
+		if g.ammo <= 0 and trigger and not reloading and g.melee != "drill":
 			_start_reload(g)
 	_cooldown = maxf(_cooldown, -0.05)
 
@@ -199,27 +274,79 @@ func _process(dt: float) -> void:
 		# 構えている間は跳ねを小さくして、撃っている最中も照準器がずれすぎないように
 		var kick := _kick * lerpf(1.0, 0.3, _aim_t)
 		_view.position = Vector3(0, 0, kick * 0.08)
+		# 銃剣の突き: 素早く前へ出て戻る。ドリル: 小刻みに震える
+		if _stab_t > 0.0:
+			var st := sin(_stab_t * PI)
+			_view.position += Vector3(-0.03 * st, 0.02 * st, -0.32 * st)
+		if drilling:
+			_view.position += Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), 0) * 0.004 + Vector3(0, 0, -0.05)
 		rotation = HIP_ROT * (1.0 - _aim_t)
 		_view.rotation = Vector3(kick * g.type.kick_flip + (reload_rot.x if reloading else 0.0) + _ads_pitch * _aim_t,
 			reload_rot.y if reloading else 0.0, reload_rot.z if reloading else 0.0)
 		_update_bolt(dt, g)
 		if _rig:
 			_rig.update(dt, get_tree().current_scene, _player.velocity if _player else Vector3.ZERO, _rng)
-		if g.type.fire_mode == GunType.FireMode.CHARGE:
+		if g.fire_mode == GunType.FireMode.CHARGE:
 			_view.position.x = _rng.randf_range(-1, 1) * 0.004 * charge
+		if _spin_node:
+			_spin_angle += dt * spin * 40.0
+			_spin_node.rotation.z = _spin_angle
 	_flash.light_energy = maxf(0.0, _flash.light_energy - dt * 60.0)
 
 
 func _start_reload(g: GunInstance) -> void:
 	reloading = true
+	fast_reload = g.speedloaders > 0
 	reload_left = g.reload_time
+	if fast_reload:
+		g.speedloaders -= 1
+		reload_left *= g.speedload_mult
 	charge = 0.0
 	if _rig:
-		_rig.start_reload(g.reload_time)
+		_rig.start_reload(reload_left)
+
+
+func _cancel_reload() -> void:
+	reloading = false
+	if _rig:
+		_rig.finish_reload(gun().ammo)
+
+
+## 敵を倒したとき(試射場から呼ぶ): スピードローダーが1個戻る
+func on_kill() -> void:
+	for g in slots:
+		if g.speedloaders < g.speedloaders_max:
+			g.speedloaders += 1
+
+
+## 正面の扇形(半角 40°)の中の敵に当てる
+func _melee(g: GunInstance, dmg: float, reach: float, boosted: bool) -> void:
+	var cam := get_viewport().get_camera_3d()
+	var origin := cam.global_position
+	var fwd := -cam.global_basis.z
+	var total := 0.0
+	for n in get_tree().get_nodes_in_group("enemies"):
+		var e := n as Node3D
+		if e == null or e.get("dead"):
+			continue
+		var to := e.global_position - origin
+		var r: float = e.get("hit_radius") if e.get("hit_radius") != null else 0.5
+		var d := to.length()
+		if d - r > reach:
+			continue
+		if d > r and fwd.dot(to / d) < cos(deg_to_rad(40.0)):
+			continue
+		e.call("take_damage", dmg)
+		total += dmg
+	if total > 0.0:
+		_kick = minf(_kick + 0.3, 1.5)
+		melee_hit.emit(total, boosted)
 
 
 func _fire(g: GunInstance) -> void:
-	g.ammo -= 1
+	# 2連キャノンなどは1回で複数発使う。残りが足りなければ残りの分だけ撃つ
+	var barrels := mini(g.shot_count, g.ammo) if g.ammo_per_shot > 1 else g.shot_count
+	g.ammo -= mini(g.ammo_per_shot, g.ammo)
 	var cam := get_viewport().get_camera_3d()
 	var origin := cam.global_position
 	var fwd := -cam.global_basis.z
@@ -232,22 +359,26 @@ func _fire(g: GunInstance) -> void:
 	if muzzle.distance_to(aim_point) < 2.0:
 		aim_point = origin + fwd * 2.0
 	var base_dir := (aim_point - muzzle).normalized()
-	var spread := deg_to_rad(g.spread_deg) * (0.4 if aiming else 1.0)
 	var t := g.type
 
+	var spread := deg_to_rad(g.spread_deg) * (g.ads_spread if aiming else 1.0)
 	if t.hitscan:
-		var end := _bm.hitscan(origin, fwd, 200.0, g.damage, t.pierce)
+		var end := _bm.hitscan(origin, fwd, 200.0, g.damage, g.pierce)
 		Beam.spawn(get_tree().current_scene, muzzle, end, t.bullet_color)
 	else:
-		for _p in g.pellets:
-			var dir := _spread_dir(base_dir, spread)
-			_bm.spawn(muzzle, dir * g.bullet_speed, BulletManager.Team.PLAYER, g.damage, t.bullet_life,
-				t.bullet_size, t.bullet_color, maxf(t.bullet_size * 0.6, 0.12))
+		# 複数の銃身(2連キャノンは上下2段): 弾の出る点(上の銃身)から下へずらして出す
+		var up := cam.global_basis.y
+		for b in barrels:
+			var off := -up * (0.033 * b)
+			for _p in g.pellets:
+				var dir := _spread_dir(base_dir, spread)
+				_bm.spawn(muzzle + off, dir * g.bullet_speed, BulletManager.Team.PLAYER, g.damage, g.bullet_life,
+					g.bullet_size, t.bullet_color, maxf(g.bullet_size * 0.6, 0.12), g.pierce)
 
 	_kick = minf(_kick + 0.4 + g.recoil * 0.15, 1.5)
 	_bolt_t = 0.0
 	if _rig:
-		_rig.on_fire(g.rpm)
+		_rig.on_fire(g.rpm, g.ammo_per_shot)
 	if _eject:
 		Casing.spawn(get_tree().current_scene, _eject.global_transform, _player.velocity if _player else Vector3.ZERO, _rng)
 	_flash.global_position = muzzle
@@ -263,7 +394,7 @@ func _update_bolt(dt: float, g: GunInstance) -> void:
 	var cycle := minf(60.0 / g.rpm * 0.9, 0.12)
 	_bolt_t = minf(1.0, _bolt_t + dt / cycle)
 	var k := _bolt_t / 0.35 if _bolt_t < 0.35 else 1.0 - (_bolt_t - 0.35) / 0.65
-	_bolt.position = _bolt_rest + Vector3(0, 0, BOLT_TRAVEL * clampf(k, 0.0, 1.0))
+	_bolt.position = _bolt_rest + Vector3(0, 0, _bolt_travel * clampf(k, 0.0, 1.0))
 
 
 func _spread_dir(dir: Vector3, spread: float) -> Vector3:

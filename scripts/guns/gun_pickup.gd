@@ -26,6 +26,7 @@ func _ready() -> void:
 	add_child(cs)
 
 	_model = GunVisual.build_instance(gun)
+	GunParts.drop_unattachable(_model, gun)
 	_model.scale = Vector3.ONE * 1.4
 	_model.position.y = 0.6
 	add_child(_model)
@@ -40,7 +41,11 @@ func _ready() -> void:
 
 	var label := Label3D.new()
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.text = "%s\n%s" % [gun.display_name(), GunInstance.RARITY_NAMES[gun.rarity]]
+	var names := PackedStringArray()
+	for slot in gun.parts:
+		names.append(GunParts.get_part(gun.parts[slot]).name)
+	label.text = "%s\n%s%s" % [gun.display_name(), GunInstance.RARITY_NAMES[gun.rarity],
+		("\n" + " / ".join(names)) if not names.is_empty() else ""]
 	label.modulate = GunInstance.RARITY_COLORS[gun.rarity]
 	label.outline_size = 10
 	label.font_size = 48

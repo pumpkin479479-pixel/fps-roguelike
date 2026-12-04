@@ -3,11 +3,12 @@ extends Node3D
 ## 試作用の敵。2Dの絵を3D空間に立てて表示する(常にカメラを向く板)。
 ##   射手 … 距離を取り、狙った扇状の弾を撃つ
 ##   重装 … 硬くて遅い。リング弾と渦巻き弾をばら撒く
+##   カカシ … 動かず撃たず倒れない。直近3秒の DPS と、最後の1発(1回)のダメージを表示する(銃の比較用)
 ## 物理ボディは持たない。弾との当たり判定は BulletManager のグリッドで行う。
 
 signal killed(enemy: Enemy)
 
-enum Kind { SHOOTER, HEAVY }
+enum Kind { SHOOTER, HEAVY, DUMMY }
 
 var kind := Kind.SHOOTER
 var hit_radius := 0.8
@@ -39,6 +40,9 @@ func setup(k: Kind, pos: Vector3, fury_mult := 1.0) -> Enemy:
 	if kind == Kind.HEAVY:
 		max_hp = 600.0
 		hit_radius = 1.3
+	elif kind == Kind.DUMMY:
+		max_hp = 1e9
+		hit_radius = 0.9
 	else:
 		max_hp = 120.0
 		hit_radius = 0.8
@@ -68,6 +72,9 @@ func _ready() -> void:
 	_label.font_size = 64
 	_label.outline_size = 12
 	_label.modulate = Color(1, 0.95, 0.5)
+	if kind == Kind.DUMMY:
+		_label.font_size = 48
+		_label.text = "カカシ\n撃って DPS を測る"
 	_label.no_depth_test = true
 	_label.fixed_size = true
 	_label.pixel_size = 0.0008
@@ -78,6 +85,9 @@ func _process(dt: float) -> void:
 	if dead:
 		return
 	_t += dt
+	if kind == Kind.DUMMY:
+		_dummy_process(dt)
+		return
 	var player := get_tree().get_first_node_in_group("player") as Node3D
 	# ふわふわ漂う
 	var amp := 3.0 if kind == Kind.SHOOTER else 1.2
@@ -130,8 +140,40 @@ func _shoot(target: Vector3) -> void:
 				_fire_t = 0.09 / fury
 
 
+## カカシ: 直近の被弾 [時刻, ダメージ]
+var _hits: Array = []
+var _burst := 0.0
+var _burst_t := 0.0
+
+
+func _dummy_process(dt: float) -> void:
+	_flash = maxf(0.0, _flash - dt * 8.0)
+	var f := 1.0 + _flash * 3.0
+	_sprite.modulate = Color(f, f, f)
+	_burst_t -= dt
+	var now := Time.get_ticks_msec() / 1000.0
+	while not _hits.is_empty() and now - float(_hits[0][0]) > 3.0:
+		_hits.pop_front()
+	if _hits.is_empty():
+		if _burst_t < -2.0:
+			_label.text = "カカシ\n撃って DPS を測る"
+		return
+	var sum := 0.0
+	for h in _hits:
+		sum += h[1]
+	var span := clampf(now - float(_hits[0][0]), 0.5, 3.0)
+	_label.text = "DPS %d\n1回 %d" % [roundi(sum / span), roundi(_burst)]
+
+
 func take_damage(amount: float) -> void:
 	if dead:
+		return
+	if kind == Kind.DUMMY:
+		_flash = 1.0
+		_hits.append([Time.get_ticks_msec() / 1000.0, amount])
+		# 同じフレーム付近(0.05秒以内)の被弾は「1回」にまとめる(散弾・2連キャノン)
+		_burst = amount if _burst_t <= 0.0 else _burst + amount
+		_burst_t = 0.05
 		return
 	hp -= amount
 	_flash = 1.0
@@ -150,6 +192,8 @@ static func _texture_for(k: Kind) -> Texture2D:
 		return _textures[k]
 	var img := Image.create(32, 32, false, Image.FORMAT_RGBA8)
 	var body := Color(0.85, 0.25, 0.35) if k == Kind.SHOOTER else Color(0.45, 0.3, 0.75)
+	if k == Kind.DUMMY:
+		body = Color(0.9, 0.75, 0.3)
 	var dark := body.darkened(0.5)
 	for y in 32:
 		for x in 32:
@@ -157,7 +201,11 @@ static func _texture_for(k: Kind) -> Texture2D:
 			var dy := y - 15.5
 			var d := sqrt(dx * dx + dy * dy)
 			var c := Color(0, 0, 0, 0)
-			if k == Kind.HEAVY:
+			if k == Kind.DUMMY:
+				# 的: 同心円
+				if d < 15.0:
+					c = body if int(d / 3.0) % 2 == 0 else Color(0.95, 0.95, 0.9)
+			elif k == Kind.HEAVY:
 				# 角ばった重装
 				if absf(dx) < 14 and absf(dy) < 13:
 					c = body if absf(dx) < 12.5 and absf(dy) < 11.5 else dark

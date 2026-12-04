@@ -5,8 +5,9 @@ const HELP := """[操作]  F1 で表示切替
 WASD 移動 / Shift ダッシュ / Space ジャンプ(空中でもう1回)
 Ctrl か C  スライディング(走りながら) / Q か Alt  回避
 左クリック 射撃 / 右クリック 構える / R リロード
-1・2・ホイール 持ち替え / E 銃を拾う(2丁まで、3丁目は入れ替え)
-F3 弾幕ショー / F4 銃を1丁落とす / F5 持っている銃を観察台で見る / Esc マウス解放"""
+1・2・ホイール 持ち替え / E 銃を拾う(2丁まで、3丁目は入れ替え) / X 見ている銃を分解
+Tab パーツの付け替え / V 近接(銃剣・ドリルを付けたとき)
+F6 敵を出す・消す / F3 弾幕ショー / F4 銃を1丁落とす / F5 持っている銃を観察台で見る / Esc マウス解放"""
 
 var _player: Player
 var _bm: BulletManager
@@ -20,6 +21,8 @@ var _pickup: Label
 var _cross: Control
 var _hurt: ColorRect
 var _hurt_a := 0.0
+var _toast: Label
+var _toast_t := 0.0
 
 
 func setup(p: Player, bm: BulletManager, range_node: Node) -> void:
@@ -36,6 +39,8 @@ func _ready() -> void:
 	_gun = _label(Vector2.ZERO, 19)
 	_gun.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_pickup = _label(Vector2.ZERO, 18)
+	_toast = _label(Vector2.ZERO, 24)
+	_toast.modulate = Color(1, 0.9, 0.5)
 
 	_hurt = ColorRect.new()
 	_hurt.color = Color(1, 0, 0, 0)
@@ -61,6 +66,12 @@ func _label(pos: Vector2, size: int) -> Label:
 	return l
 
 
+## 画面中央の上に一言出す(分解で得たパーツなど)
+func toast(text: String) -> void:
+	_toast.text = text
+	_toast_t = 2.5
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_help"):
 		_help.visible = not _help.visible
@@ -70,7 +81,7 @@ func _process(dt: float) -> void:
 	_perf.text = "FPS %d  (%.1f ms)\n弾 %d 発   弾の更新 %.2f ms   地形判定 %d 回\n敵 %d 体%s" % [
 		Engine.get_frames_per_second(), dt * 1000.0, _bm.count, _bm.last_update_usec / 1000.0,
 		_bm.last_ray_count, get_tree().get_nodes_in_group("enemies").size(),
-		"   [弾幕ショー中]" if _range.get("storm") else ""]
+		("   [弾幕ショー中]" if _range.get("storm") else "") + ("" if _range.get("enemies_on") else "   [敵なし: F6 で出す]")]
 
 	var dodge := "回避 OK" if _player.dodge_cooldown <= 0.0 else "回避 %.1f" % _player.dodge_cooldown
 	var state := ["", "  スライディング", "  回避中"][_player.state] as String
@@ -83,12 +94,18 @@ func _process(dt: float) -> void:
 	var h := _player.holder
 	var g := h.gun()
 	if g:
-		var ammo := "リロード中…" if h.reloading else "%d / %d" % [g.ammo, g.magazine]
+		var ammo := ("高速リロード中…" if h.fast_reload else "リロード中…") if h.reloading else "%d / %d" % [g.ammo, g.magazine]
+		if g.ammo_per_shot > 1 and not h.reloading:
+			ammo += "  (あと %d 回)" % ceili(float(g.ammo) / g.ammo_per_shot)
+		if g.spinup > 0.0:
+			ammo += "  回転 " + "|".repeat(roundi(h.spin * 10)) + ".".repeat(10 - roundi(h.spin * 10))
+		if h.drilling:
+			ammo += "  ドリル!!" if g.ammo <= 0 else "  ドリル"
 		var slots := ""
 		for k in h.slots.size():
 			slots += ("[%d] %s   " if k == h.current else " %d  %s   ") % [k + 1, h.slots[k].display_name()]
 		var charge := ""
-		if g.type.fire_mode == GunType.FireMode.CHARGE:
+		if g.fire_mode == GunType.FireMode.CHARGE:
 			charge = "\nチャージ " + "|".repeat(roundi(h.charge * 20)) + ".".repeat(20 - roundi(h.charge * 20))
 		_gun.text = "%s\n%s  %s%s\n%s" % [slots, g.display_name(), ammo, charge, "\n".join(g.stat_lines())]
 		_gun.modulate = Color.WHITE
@@ -96,7 +113,11 @@ func _process(dt: float) -> void:
 	var p: GunPickup = _range.call("looked_pickup")
 	if p:
 		var lines := p.gun.stat_lines()
-		_pickup.text = "[E] 拾う: %s\n%s" % [p.gun.display_name(), "\n".join(lines)]
+		var parts := PackedStringArray()
+		for slot in p.gun.parts:
+			parts.append(GunParts.get_part(p.gun.parts[slot]).name)
+		_pickup.text = "[E] 拾う  [X] 分解: %s\n%s%s" % [p.gun.display_name(), "\n".join(lines),
+			("\nパーツ: " + " / ".join(parts)) if not parts.is_empty() else ""]
 		_pickup.modulate = GunInstance.RARITY_COLORS[p.gun.rarity]
 	else:
 		_pickup.text = ""
@@ -108,6 +129,10 @@ func _process(dt: float) -> void:
 	_gun.reset_size()
 	_gun.position = vp - _gun.size - Vector2(16, 16)
 	_pickup.position = vp * 0.5 + Vector2(40, 30)
+	_toast_t -= dt
+	_toast.visible = _toast_t > 0.0
+	_toast.reset_size()
+	_toast.position = Vector2((vp.x - _toast.size.x) * 0.5, vp.y * 0.22)
 	_cross.position = vp * 0.5
 
 	_hurt_a = maxf(0.0, _hurt_a - dt)

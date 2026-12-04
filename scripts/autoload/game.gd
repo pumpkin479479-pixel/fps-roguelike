@@ -18,6 +18,9 @@ const ACTIONS := {
 	"dodge": [KEY_Q, KEY_ALT],
 	"reload": [KEY_R],
 	"interact": [KEY_E],
+	"melee": [KEY_V],
+	"customize": [KEY_TAB],
+	"dismantle": [KEY_X],
 	"weapon_1": [KEY_1],
 	"weapon_2": [KEY_2],
 	"fire": [MOUSE_BUTTON_LEFT],
@@ -28,6 +31,7 @@ const ACTIONS := {
 	"bullet_storm": [KEY_F3],
 	"spawn_gun": [KEY_F4],
 	"gun_viewer": [KEY_F5],
+	"toggle_enemies": [KEY_F6],
 	"ui_release_mouse": [KEY_ESCAPE],
 }
 

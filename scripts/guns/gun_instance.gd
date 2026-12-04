@@ -3,8 +3,8 @@ extends RefCounted
 ## ドロップした1丁の銃。銃種 + シード値 + レベルだけで性能が決まる
 ## (通信やセーブでは type_id / seed / level / rarity の数十バイトを送れば同じ銃が再現できる)。
 ##
-## M1 ではパーツ枠はまだ無く、各性能に ±15% のばらつきとレア度の補正を掛けるだけ。
-## M3 で「各枠のパーツを抽選 → 性能 = 基礎値 × パーツ倍率 × レベル補正」に置き換える。
+## 性能 = (銃種の基礎値 × ±15% のばらつき × レア度・レベル補正) にパーツの効果を掛ける(recompute)。
+## パーツは parts = {枠: パーツ id}(GunParts)。付いていない枠は素の状態。
 
 enum Rarity { COMMON, RARE, EPIC, LEGEND }
 const RARITY_NAMES := ["コモン", "レア", "エピック", "レジェンド"]
@@ -17,7 +17,13 @@ var seed_value := 0
 var level := 1
 var rarity := Rarity.COMMON
 
+## 付いているパーツ {枠: パーツ id}
+var parts := {}
+## パーツを付ける前の性能(ばらつき込み)
+var base := {}
+
 # 最終性能
+var fire_mode := 0
 var damage := 0.0
 var rpm := 0.0
 var magazine := 0
@@ -28,9 +34,25 @@ var bullet_speed := 0.0
 var recoil := 0.0
 var weight := 0.0
 var charge_time := 0.0
+var bullet_life := 0.0
+var bullet_size := 0.0
+var pierce := 0
+## パーツの特殊効果
+var ammo_per_shot := 1
+var shot_count := 1
+var spinup := 0.0
+var speedloaders_max := 0
+var speedload_mult := 1.0
+var melee := ""
+var melee_damage := 0.0
+var melee_rate := 1.0
+var empty_melee_mult := 1.0
+var ads_spread := 0.4
+var ads_zoom := 0.0
 
 ## 実行中の状態
 var ammo := 0
+var speedloaders := 0
 
 
 static func roll(gun_type: GunType, seed_val: int, lvl := 1) -> GunInstance:
@@ -44,20 +66,87 @@ static func roll(gun_type: GunType, seed_val: int, lvl := 1) -> GunInstance:
 	g.rarity = Rarity.LEGEND if r > 0.97 else Rarity.EPIC if r > 0.85 else Rarity.RARE if r > 0.55 else Rarity.COMMON
 	# ばらつき: 0.85〜1.15。良い方向に振れるほうが嬉しい性能と、小さいほうが嬉しい性能がある
 	var lv := 1.0 + 0.08 * (lvl - 1)
-	g.damage = gun_type.damage * _v(rng) * RARITY_DAMAGE[g.rarity] * lv
-	g.rpm = gun_type.rpm * _v(rng)
-	g.magazine = maxi(1, roundi(gun_type.magazine * _v(rng)))
-	if gun_type.fixed_magazine:
-		g.magazine = gun_type.magazine
-	g.reload_time = gun_type.reload_time * _v(rng)
-	g.pellets = maxi(1, roundi(gun_type.pellets * _v(rng)))
-	g.spread_deg = gun_type.spread_deg * _v(rng)
-	g.bullet_speed = gun_type.bullet_speed * _v(rng)
-	g.recoil = gun_type.recoil * _v(rng)
-	g.weight = gun_type.weight * _v(rng)
-	g.charge_time = gun_type.charge_time * _v(rng)
+	g.base = {
+		"damage": gun_type.damage * _v(rng) * RARITY_DAMAGE[g.rarity] * lv,
+		"rpm": gun_type.rpm * _v(rng),
+		"magazine": gun_type.magazine if gun_type.fixed_magazine else maxi(1, roundi(gun_type.magazine * _v(rng))),
+		"reload": gun_type.reload_time * _v(rng),
+		"pellets": maxi(1, roundi(gun_type.pellets * _v(rng))),
+		"spread": gun_type.spread_deg * _v(rng),
+		"bullet_speed": gun_type.bullet_speed * _v(rng),
+		"recoil": gun_type.recoil * _v(rng),
+		"weight": gun_type.weight * _v(rng),
+		"charge_time": gun_type.charge_time * _v(rng),
+	}
+	# パーツの抽選は性能のばらつきの後(同じシードなら、パーツ付きでも素の性能は同じ)
+	g.parts = GunParts.roll_parts(gun_type.core_id, rng)
+	g.recompute()
 	g.ammo = g.magazine
+	g.speedloaders = g.speedloaders_max
 	return g
+
+
+## パーツの効果を掛けて最終性能を出す。付け替えのたびに呼ぶ
+func recompute() -> void:
+	var mul := {"damage": 1.0, "rpm": 1.0, "reload": 1.0, "spread": 1.0, "bullet_speed": 1.0, "recoil": 1.0, "life": 1.0,
+		"bullet_size": 1.0}
+	var mag_mul := 1.0
+	var mag_add := 0
+	var w_add := 0.0
+	var p_add := 0
+	fire_mode = type.fire_mode
+	ammo_per_shot = 1
+	shot_count = 1
+	spinup = 0.0
+	speedloaders_max = 0
+	speedload_mult = 1.0
+	melee = ""
+	melee_damage = 0.0
+	melee_rate = 1.0
+	empty_melee_mult = 1.0
+	ads_spread = 0.4
+	ads_zoom = 0.0
+	for slot in parts:
+		var p := GunParts.get_part(parts[slot])
+		if p.is_empty():
+			continue
+		var m: Dictionary = p.mods
+		for k in m:
+			match k:
+				"magazine_mul": mag_mul *= m[k]
+				"magazine_add": mag_add += int(m[k])
+				"weight_add": w_add += m[k]
+				"pierce_add": p_add += int(m[k])
+				"fire_mode": fire_mode = m[k]
+				"ammo_per_shot": ammo_per_shot = int(m[k])
+				"shot_count": shot_count = int(m[k])
+				"spinup": spinup = m[k]
+				"speedloaders": speedloaders_max = int(m[k])
+				"speedload_mult": speedload_mult = m[k]
+				"melee": melee = m[k]
+				"melee_damage": melee_damage = m[k]
+				"melee_rate": melee_rate = m[k]
+				"empty_melee_mult": empty_melee_mult = m[k]
+				"ads_spread": ads_spread = m[k]
+				"ads_zoom": ads_zoom = m[k]
+				_:
+					if mul.has(k):
+						mul[k] *= m[k]
+	damage = base.damage * mul.damage
+	rpm = base.rpm * mul.rpm
+	magazine = maxi(1, roundi(base.magazine * mag_mul) + mag_add)
+	reload_time = base.reload * mul.reload
+	pellets = base.pellets
+	spread_deg = base.spread * mul.spread
+	bullet_speed = base.bullet_speed * mul.bullet_speed
+	recoil = base.recoil * mul.recoil
+	weight = base.weight + w_add
+	charge_time = base.charge_time
+	bullet_life = type.bullet_life * mul.life
+	bullet_size = type.bullet_size * mul.bullet_size
+	pierce = type.pierce + p_add
+	ammo = mini(ammo, magazine)
+	speedloaders = mini(speedloaders, speedloaders_max)
 
 
 static func _v(rng: RandomNumberGenerator) -> float:
@@ -73,16 +162,34 @@ static func speed_multiplier(total_weight: float) -> float:
 	return clampf(1.0 - (total_weight - 3.0) * 0.045, 0.75, 1.05)
 
 
+## 1回撃ったときの総ダメージ
+func shot_damage() -> float:
+	return damage * pellets * shot_count
+
+
 func dps() -> float:
-	return damage * pellets * rpm / 60.0
+	return shot_damage() * rpm / 60.0
 
 
 func stat_lines() -> PackedStringArray:
-	var mode := ["フルオート", "セミオート", "チャージ"][type.fire_mode] as String
-	return PackedStringArray([
+	var mode := ["フルオート", "セミオート", "チャージ"][fire_mode] as String
+	var n := pellets * shot_count
+	var lines := PackedStringArray([
 		"%s  Lv%d  %s" % [RARITY_NAMES[rarity], level, mode],
-		"威力 %.0f%s   連射 %.0f/分" % [damage, (" ×%d" % pellets) if pellets > 1 else "", rpm],
-		"装弾 %d   リロード %.2f秒" % [magazine, reload_time],
-		"拡散 %.1f°   弾速 %.0f m/s" % [spread_deg, bullet_speed],
-		"重さ %.1f kg (移動 %+d%%)   DPS %.0f" % [weight, roundi((speed_multiplier(weight) - 1.0) * 100.0), dps()],
+		"威力 %.0f%s   連射 %.0f/分" % [damage, (" ×%d" % n) if n > 1 else "", rpm],
+		"装弾 %d%s   リロード %.2f秒" % [magazine, (" (1回で%d発)" % ammo_per_shot) if ammo_per_shot > 1 else "", reload_time],
+		"拡散 %.1f° (構え %.1f°)   弾速 %.0f m/s" % [spread_deg, spread_deg * ads_spread, bullet_speed],
+		"反動 %.1f   重さ %.1f kg (移動 %+d%%)" % [recoil, weight, roundi((speed_multiplier(weight) - 1.0) * 100.0)],
+		"DPS %.0f%s" % [dps(), ("   貫通 %d" % pierce) if pierce > 0 else ""],
 	])
+	var extra := PackedStringArray()
+	if spinup > 0.0:
+		extra.append("回転 %.1f秒で全速" % spinup)
+	if speedloaders_max > 0:
+		extra.append("ローダー %d/%d" % [speedloaders, speedloaders_max])
+	if melee != "":
+		extra.append("%s %.0f%s" % ["銃剣" if melee == "bayonet" else "ドリル", melee_damage if melee == "bayonet" else melee_damage * melee_rate,
+			"" if melee == "bayonet" else "/秒 (弾切れ ×%.0f)" % empty_melee_mult])
+	if not extra.is_empty():
+		lines.append("   ".join(extra))
+	return lines

@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="GunType" format=3]
+
+[ext_resource type="Script" path="res://scripts/guns/gun_type.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "sparrow"
+display_name = "スパロウ9"
+reference = "9mm オートマチック拳銃(コア)"
+era = 4
+fire_mode = 0
+core_id = "sparrow"
+damage = 13.0
+rpm = 600.0
+magazine = 15
+reload_time = 1.0
+pellets = 1
+spread_deg = 1.6
+bullet_speed = 75.0
+bullet_size = 0.2
+bullet_color = Color(1, 0.85, 0.4, 1)
+bullet_life = 2.0
+recoil = 0.7
+weight = 0.9
+model_path = "res://assets/models/guns/core_pistol.glb"
+placeholder_dims = Vector3(0.2, 0.045, 0.0)
+mag_shape = 0
+ads_eye_dist = 0.24
+hip_pos = Vector3(0.12, -0.17, -0.32)
+kick_flip = 0.35

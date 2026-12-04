@@ -75,12 +75,14 @@ func set_loaded(ammo: int) -> void:
 		_hammer.rotation.x = 0.0
 
 
-func on_fire(rpm: float) -> void:
-	var k := _top_chamber()
-	if _bullets[k]:
-		_bullets[k].visible = false
+## count: 1回で使う弾の数(2連キャノンは2。シリンダーがその分回る)
+func on_fire(rpm: float, count := 1) -> void:
 	_turn_from = _index * TAU / CHAMBERS
-	_index += 1
+	for i in count:
+		var k := _top_chamber()
+		if _bullets[k]:
+			_bullets[k].visible = false
+		_index += 1
 	_fire_t = 0.0
 	_cycle = clampf(60.0 / rpm * 0.85, 0.12, 0.3)
 
