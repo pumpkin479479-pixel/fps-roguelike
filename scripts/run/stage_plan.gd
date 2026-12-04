@@ -16,19 +16,21 @@ extends RefCounted
 ## }
 ## 位置はすべてワールド座標。床の高さは 0。
 
-const OPEN_W := 6.0
+const OPEN_W := 8.0
 ## 区画の並び。* の所は候補からランダム
 const LAYOUT := ["start", "corridor", "room", "*", "corridor", "*", "mid", "corridor", "*", "*", "room", "boss"]
 const FILL := ["room", "hall", "corridor", "hall"]
 ## 区画の大きさ [短い辺の範囲, 長い辺の範囲](m)。通路は進む向きに長い
 const SIZES := {
 	"start": [[14, 14], [14, 14]],
-	"corridor": [[9, 11], [22, 32]],
-	"room": [[18, 24], [18, 24]],
-	"hall": [[28, 36], [28, 38]],
-	"mid": [[30, 30], [32, 32]],
-	"boss": [[38, 38], [40, 40]],
+	"corridor": [[13, 16], [26, 36]],
+	"room": [[28, 34], [28, 36]],
+	"hall": [[40, 48], [42, 52]],
+	"mid": [[44, 44], [46, 46]],
+	"boss": [[52, 52], [54, 54]],
 }
+## 敵どうしの間隔(m)
+const MIN_GAP := 8.0
 ## 中ボス・ボスの硬さ(重装の何倍か)と弾幕の濃さ
 const BOSS_HP := {"mid": 5.0, "boss": 11.0}
 const BOSS_FURY := {"mid": 1.4, "boss": 1.8}
@@ -166,7 +168,7 @@ static func _fill(seg: Dictionary, i: int, n: int, rng: RandomNumberGenerator, s
 		path.append(center(seg))
 
 	# 遮蔽物: 開口のそばと、開口どうしを結ぶ線の上は空ける(必ず通れるように)
-	var want := {"start": 0, "corridor": 3, "room": 5, "hall": 9, "mid": 6, "boss": 8}[type] as int
+	var want := {"start": 0, "corridor": 4, "room": 8, "hall": 14, "mid": 10, "boss": 12}[type] as int
 	var tries := 0
 	while seg.boxes.size() < want and tries < want * 15:
 		tries += 1
@@ -209,7 +211,7 @@ static func _fill(seg: Dictionary, i: int, n: int, rng: RandomNumberGenerator, s
 	seg.fury = 1.0 + depth * 0.25
 	for k in shooters + heavies:
 		var kind := Enemy.Kind.SHOOTER if k < shooters else Enemy.Kind.HEAVY
-		seg.enemies.append([kind, _enemy_pos(r, rng, doors)])
+		seg.enemies.append([kind, _enemy_pos(r, rng, doors, seg.enemies)])
 	if type == "mid" or type == "boss":
 		seg.boss = type
 		var c := center(seg)
@@ -239,12 +241,16 @@ static func _clear_of_path(c: Vector3, size: Vector3, path: Array, doors: Array)
 	return true
 
 
-static func _enemy_pos(r: Array, rng: RandomNumberGenerator, doors: Array) -> Vector3:
-	for k in 20:
+## 敵の位置: 開口から離し、ほかの敵とも MIN_GAP 以上あける(全員が弾を撃つので固まると避けきれない)
+static func _enemy_pos(r: Array, rng: RandomNumberGenerator, doors: Array, others: Array) -> Vector3:
+	for k in 40:
 		var p := Vector3(rng.randf_range(r[0] + 3, r[2] - 3), rng.randf_range(2.0, 5.0), rng.randf_range(r[1] + 3, r[3] - 3))
 		var near := false
 		for d in doors:
-			if Vector2(p.x, p.z).distance_to(Vector2(d.x, d.z)) < 7.0:
+			if Vector2(p.x, p.z).distance_to(Vector2(d.x, d.z)) < 9.0:
+				near = true
+		for o in others:
+			if Vector2(p.x, p.z).distance_to(Vector2(o[1].x, o[1].z)) < (MIN_GAP if k < 30 else MIN_GAP * 0.5):
 				near = true
 		if not near:
 			return p
