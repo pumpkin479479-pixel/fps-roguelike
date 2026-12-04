@@ -68,12 +68,16 @@ class Tile extends Control:
 	var is_new := false
 	var infinite := false
 	var hovered := false
-	var picked := false
+	## 横長の候補行(枠で絞り込んだとき)。reason = 付かない理由、diffs = 付けたときの主な変化 [[文字, 良いか]]
+	var wide := false
+	var reason := ""
+	var diffs: Array = []
 
-	func _init(p: Node, it: Variant) -> void:
+	func _init(p: Node, it: Variant, is_wide := false) -> void:
 		panel = p
 		item = it
-		custom_minimum_size = Vector2(W, H)
+		wide = is_wide
+		custom_minimum_size = Vector2(504, 66) if wide else Vector2(W, H)
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		mouse_entered.connect(func():
@@ -93,6 +97,7 @@ class Tile extends Control:
 	func _get_drag_data(_at: Vector2) -> Variant:
 		var pv := Control.new()
 		var t := Tile.new(panel, item)
+		t.size = Vector2(W, H)
 		t.position = -Vector2(W, H) * 0.5
 		t.modulate.a = 0.85
 		t.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -102,6 +107,9 @@ class Tile extends Control:
 		return {"item": item}
 
 	func _draw() -> void:
+		if wide:
+			_draw_wide()
+			return
 		var part := GunParts.get_part(item.id)
 		var rc := PartWidgets.rarity_color(item)
 		var r := Rect2(Vector2.ZERO, size)
@@ -124,11 +132,42 @@ class Tile extends Control:
 			draw_string(font, Vector2(size.x - 18, 16), "∞", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.7, 0.72, 0.78))
 		PartWidgets.draw_icon(self, item, Rect2(4, 20, size.x - 8, 46), not fits)
 		var name := PartWidgets.fit_text(font, part.name, 12, size.x - 8)
-		draw_string(font, Vector2(4, 82), name, HORIZONTAL_ALIGNMENT_LEFT, size.x - 8, 12, Color(rc, 1.0 if fits else 0.45))
+		draw_string(font, Vector2(4, 82), name, HORIZONTAL_ALIGNMENT_LEFT, size.x - 8, 12, Color(0.93, 0.94, 0.96, 1.0 if fits else 0.45))
 		var roll := PartRoll.make(item.id, int(item.seed))
-		var sub := "標準品" if int(item.seed) == 0 else "%s%s" % ["癖 " if roll.quirk else "", "%+d%%" % roundi(roll.score * 100)]
+		var sub := "標準品" if int(item.seed) == 0 else "%s出来%+d%%" % ["癖 " if roll.quirk else "", roundi(roll.score * 100)]
 		var subc := Color(0.6, 0.62, 0.68) if int(item.seed) == 0 else (Color(0.55, 1.0, 0.6) if roll.score >= 0 else Color(1.0, 0.55, 0.5))
 		draw_string(font, Vector2(4, 97), sub, HORIZONTAL_ALIGNMENT_LEFT, size.x - 8, 11, Color(subc, 1.0 if fits else 0.45))
+
+
+	func _draw_wide() -> void:
+		var part := GunParts.get_part(item.id)
+		var rc := PartWidgets.rarity_color(item)
+		var roll := PartRoll.make(item.id, int(item.seed))
+		var font := get_theme_default_font()
+		var r := Rect2(Vector2.ZERO, size)
+		var a := 1.0 if fits else 0.45
+		draw_rect(r, PartWidgets.BG_HOVER if hovered else PartWidgets.BG)
+		draw_rect(Rect2(0, 0, 5, size.y), Color(rc, a))   # レア度は左の帯
+		draw_rect(r, PartWidgets.ACCENT if hovered and fits else PartWidgets.LINE, false, 2.0 if hovered else 1.0)
+		PartWidgets.draw_icon(self, item, Rect2(10, 6, 92, size.y - 12), not fits)
+		var x := 112.0
+		draw_string(font, Vector2(x, 24), part.name, HORIZONTAL_ALIGNMENT_LEFT, 230, 17, Color(0.95, 0.95, 0.97, a))
+		var sub := "標準品" if int(item.seed) == 0 else "%s%s  出来 %+d%%" % [GunInstance.RARITY_NAMES[roll.rarity],
+			"  癖付き" if roll.quirk else "", roundi(roll.score * 100)]
+		draw_string(font, Vector2(x, 46), sub, HORIZONTAL_ALIGNMENT_LEFT, 240, 13, Color(rc, a))
+		if is_new:
+			draw_string(font, Vector2(size.x - 36, 18), "NEW", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, PartWidgets.ACCENT)
+		elif infinite:
+			draw_string(font, Vector2(size.x - 20, 20), "∞", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.7, 0.72, 0.78))
+		# 右側: 付けたときの主な変化(付かない物は理由)
+		var dx := 350.0
+		if reason != "":
+			draw_string(font, Vector2(dx, 38), reason, HORIZONTAL_ALIGNMENT_LEFT, size.x - dx - 8, 13, Color(1.0, 0.6, 0.5, 0.8))
+			return
+		for k in diffs.size():
+			var d: Array = diffs[k]
+			draw_string(font, Vector2(dx, 22 + k * 17), String(d[0]), HORIZONTAL_ALIGNMENT_LEFT, size.x - dx - 6, 13,
+				Color(0.55, 1.0, 0.6) if d[1] else Color(1.0, 0.55, 0.5))
 
 
 ## 銃の枠の札(付いているパーツを出す。持ち物から落とすと付く、右クリックで外す)
@@ -198,7 +237,9 @@ class SlotCard extends Control:
 		draw_string(font, Vector2(12, 17), GunParts.slot_name(slot), HORIZONTAL_ALIGNMENT_LEFT, -1, 14,
 			Color(sc, 0.5 if dim else 1.0))
 		if selected:
-			draw_string(font, Vector2(size.x - 64, 17), "絞り込み中", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, sc)
+			draw_string(font, Vector2(size.x - 52, 17), "表示中", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, sc)
+		elif glow:
+			draw_string(font, Vector2(size.x - 52, 17), "装着先", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, PartWidgets.ACCENT)
 		if dim:
 			draw_string(font, Vector2(12, 46), blocked, HORIZONTAL_ALIGNMENT_LEFT, size.x - 18, 13, Color(0.55, 0.57, 0.62))
 			return
@@ -212,7 +253,8 @@ class SlotCard extends Control:
 		var rc := PartWidgets.rarity_color(item)
 		PartWidgets.draw_icon(self, item, Rect2(8, 22, 56, 42))
 		var tx := 68.0
-		draw_string(font, Vector2(tx, 40), PartWidgets.fit_text(font, part.name, 15, size.x - tx - 6), HORIZONTAL_ALIGNMENT_LEFT,
-			-1, 15, rc)
+		draw_string(font, Vector2(tx, 40), PartWidgets.fit_text(font, part.name, 13, size.x - tx - 6), HORIZONTAL_ALIGNMENT_LEFT,
+			-1, 13, Color(0.95, 0.95, 0.97))
+		draw_rect(Rect2(5, size.y - 3, size.x - 5, 3), rc)
 		draw_string(font, Vector2(tx, 60), PartWidgets.fit_text(font, PartRoll.headline(PartRoll.make(item.id, int(item.seed))), 11,
 			size.x - tx - 6), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.7, 0.73, 0.8))

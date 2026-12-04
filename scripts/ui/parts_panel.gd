@@ -13,7 +13,7 @@ extends CanvasLayer
 ## パーツの在庫 [{id, seed}] は試射場 / ラン(inventory)が持つ。拾ったパーツは1個ずつ性能が違う(PartRoll)。
 ## 「使い放題」が ON なら、在庫に加えて標準品(seed 0、∞ 印)も全部選べる。
 
-const SORTS := ["種類順", "レア度順", "出来順", "新しい順"]
+const SORTS := ["種類順", "レア度順", "出来順", "拾った順"]
 ## 札の置き場所(舞台の空き場所に対する割合。0 = 左 / 上の端、1 = 右 / 下の端)と、模型の写る範囲
 const CARD_POS := {
 	"sight": Vector2(0.0, 0.0),
@@ -85,7 +85,7 @@ func _build() -> void:
 	_root.mouse_filter = Control.MOUSE_FILTER_STOP   # 画面のどこを押しても視点操作に戻らないように
 	add_child(_root)
 	var dim := ColorRect.new()
-	dim.color = Color(0.025, 0.03, 0.04, 0.985)
+	dim.color = Color(0.025, 0.03, 0.04, 1.0)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(dim)
@@ -434,12 +434,23 @@ func _rebuild_inventory() -> void:
 			continue
 		shown.append(e)
 	shown.sort_custom(_sorter)
+	# 枠で絞り込んだら横長の候補行(フルネーム・出来・付けたときの主な変化を並べて見比べる)
+	var wide := _filter != ""
+	_grid.columns = 1 if wide else 5
+	var fit_n := 0
 	for e in shown:
-		var t := PartWidgets.Tile.new(self, e.item)
+		if e.fit and not e.inf:
+			fit_n += 1
+		var t := PartWidgets.Tile.new(self, e.item, wide)
 		t.fits = e.fit
 		t.infinite = e.inf
 		t.is_new = _new.has(_key(e.item)) and not e.inf
+		if wide:
+			t.reason = "" if e.fit else _fit_reason(e.item)
+			t.diffs = _diff_pairs(e.item) if e.fit else []
 		_grid.add_child(t)
+	if wide:
+		_inv_title.text = "%s  ・  この銃に付く物 %d / 全 %d" % [GunParts.slot_name(_filter), fit_n, int(counts.get(_filter, 0))]
 	_empty_label.visible = shown.is_empty()
 	if inv.is_empty() and not _range.get("unlimited"):
 		_empty_label.text = "パーツを持っていない。敵のドロップ・宝箱・落ちている銃の分解(X)で手に入る"
@@ -463,6 +474,9 @@ func _sorter(a: Dictionary, b: Dictionary) -> bool:
 	# 使い放題の標準品は最後
 	if a.inf != b.inf:
 		return b.inf
+	# 今の銃に付く物を先に
+	if a.fit != b.fit:
+		return a.fit
 	var ra := PartRoll.make(a.item.id, int(a.item.seed))
 	var rb := PartRoll.make(b.item.id, int(b.item.seed))
 	match _sort:
@@ -660,11 +674,15 @@ func _show_info() -> void:
 		var why := _fit_reason(item)
 		if why == "":
 			glow_slot = part.slot
-		_detail.text = _item_text(item, why)
 		var cur: Variant = g.part_item(part.slot)
+		var head := ""
+		if why == "" and not _same(cur, item):
+			var cur_name := "空き" if not (cur is Dictionary) else String(GunParts.get_part(cur.id).name)
+			head = "[color=#ffc84d]%s: %s → %s[/color]\n" % [GunParts.slot_name(part.slot), cur_name, part.name]
+		_detail.text = head + _item_text(item, why)
 		if why == "" and not _same(cur, item):
 			var after := _snapshot(_with_part(g, part.slot, item))
-			_stats_title.text = "性能: 付けると(今 → 付けた後)"
+			_stats_title.text = "性能: 付けると(変わる所が上)"
 			_stats.text = _stats_text(_snapshot(g), after, g)
 		else:
 			_stats_title.text = "性能: 今"
@@ -673,9 +691,10 @@ func _show_info() -> void:
 		var slot: String = _hover.slot
 		var cur: Variant = g.part_item(slot)
 		if cur is Dictionary:
-			_detail.text = _item_text(cur, "") + "\n[color=#8a8f99]右クリック or 持ち物欄へドラッグで外す / クリックで候補を絞り込み[/color]"
-			_stats_title.text = "性能: 外すと(今 → 外した後)"
-			_stats.text = _stats_text(_snapshot(g), _snapshot(_with_part(g, slot, "")), g)
+			_detail.text = "[color=#8a8f99]付いている[/color]\n" + _item_text(cur, "") + \
+				"\n[color=#8a8f99]クリックで候補を絞り込み / 右クリック or 持ち物欄へドラッグで外す[/color]"
+			_stats_title.text = "性能: 今"
+			_stats.text = _stats_text(_snapshot(g), _snapshot(g), g)
 		else:
 			_detail.text = "[b]%s[/b]: 空き\n[color=#8a8f99]クリックで、持ち物をこの枠の物だけに絞り込み[/color]" % GunParts.slot_name(slot)
 			_stats_title.text = "性能: 今"
@@ -712,9 +731,41 @@ func _item_text(item: Dictionary, why: String) -> String:
 		var g := _player.holder.gun()
 		var cur: Variant = g.part_item(part.slot)
 		if cur is Dictionary and not _same(cur, item):
-			t += "\n[color=#8a8f99]今付いている: %s(%s)→ 付けると持ち物へ戻る[/color]" % [GunParts.get_part(cur.id).name,
-				PartRoll.headline(PartRoll.make(cur.id, int(cur.seed)))]
+			t += "\n[color=#8a8f99]付けると、今付いている物は持ち物へ戻る[/color]"
 	return t
+
+
+## 付けたときの主な変化(変わり幅の大きい順に3つ)[[文字, 良いか]]。候補行に出す
+func _diff_pairs(item: Dictionary) -> Array:
+	var g := _player.holder.gun()
+	var part := GunParts.get_part(item.id)
+	if g == null or part.is_empty() or _same(g.part_item(part.slot), item):
+		return [["付いている", true]] if g and _same(g.part_item(part.slot), item) else []
+	var a := _snapshot(g)
+	var b := _snapshot(_with_part(g, part.slot, item))
+	var out: Array = []
+	for m in METRICS:
+		var key: String = m[1]
+		var va: float = a[key]
+		var vb: float = b[key]
+		if m[3] % va == m[3] % vb:
+			continue
+		var better: bool = (vb > va) == m[2]
+		var txt := ""
+		var mag := 0.0
+		if key == "move":
+			txt = "移動 %+.0fpt" % (vb - va)
+			mag = absf(vb - va) / 100.0
+		elif absf(va) < 0.001:
+			txt = "%s %s" % [String(m[0]).get_slice(" ", 0), m[3] % vb]
+			mag = 1.0
+		else:
+			var pct := (vb - va) / absf(va) * 100.0
+			txt = "%s %+.0f%%" % [String(m[0]).get_slice(" ", 0), pct]
+			mag = absf(pct) / 100.0
+		out.append([txt, better, mag])
+	out.sort_custom(func(x, y): return x[2] > y[2])
+	return out.slice(0, 3)
 
 
 ## 枠を1つ差し替えた銃の写し(性能を比べるだけ。モデルは作らない)
@@ -735,6 +786,10 @@ static func _with_part(g: GunInstance, slot: String, item: Variant) -> GunInstan
 # ======================= 枠の札から模型への線 =======================
 
 func _draw_lines() -> void:
+	var any_hot := false
+	for slot in _cards:
+		var c: PartWidgets.SlotCard = _cards[slot]
+		any_hot = any_hot or c.glow or c.hovered
 	for slot in _cards:
 		var c: PartWidgets.SlotCard = _cards[slot]
 		if not c.visible or c.blocked != "":
@@ -748,7 +803,7 @@ func _draw_lines() -> void:
 		var from := Vector2(clampf(p.x, r.position.x, r.end.x), clampf(p.y, r.position.y, r.end.y))
 		var col := PartWidgets.slot_color(slot)
 		var hot := c.glow or c.hovered or c.selected
-		col.a = 1.0 if hot else 0.45
+		col.a = 1.0 if hot else (0.12 if any_hot else 0.45)
 		_lines.draw_line(from, p, col, 2.5 if hot else 1.5, true)
 		_lines.draw_circle(p, 5.0 if hot else 3.5, col)
 
@@ -767,6 +822,7 @@ const METRICS := [
 	["構えた拡散 (°)", "ads", false, "%.2f"],
 	["反動", "recoil", false, "%.2f"],
 	["弾速 (m/s)", "speed", true, "%.0f"],
+	["射程 (m)", "range", true, "%.0f"],
 	["貫通", "pierce", true, "%d"],
 	["重さ (kg)", "weight", false, "%.1f"],
 	["移動速度", "move", true, "%+.0f%%"],
@@ -786,6 +842,7 @@ func _snapshot(g: GunInstance) -> Dictionary:
 		"ads": g.spread_deg * g.ads_spread,
 		"recoil": g.recoil,
 		"speed": g.bullet_speed,
+		"range": g.bullet_speed * g.bullet_life,
 		"pierce": g.pierce,
 		"weight": g.weight,
 		"move": (GunInstance.speed_multiplier(g.weight) - 1.0) * 100.0,
@@ -794,23 +851,29 @@ func _snapshot(g: GunInstance) -> Dictionary:
 
 ## 性能の表。before → now で変わった所を緑(良い) / 赤(悪い)で出す
 func _stats_text(before: Dictionary, now: Dictionary, g: GunInstance) -> String:
-	var t := "[table=3]"
+	var changed := ""
+	var same := ""
 	for m in METRICS:
 		var key: String = m[1]
 		var v: float = now[key]
 		var b: float = before.get(key, v)
+		var vs: String = m[3] % v
+		var bs: String = m[3] % b
 		var diff := ""
-		if absf(v - b) > 0.005 * maxf(absf(b), 1.0):
+		# 表示の桁で同じなら変化なし(丸めで 20 → 20 -2% のようにならないように)
+		if vs != bs:
 			var better: bool = (v > b) == m[2]
-			var pct := "" if absf(b) < 0.001 else " %+.0f%%" % ((v - b) / absf(b) * 100.0)
-			diff = "[color=%s]%s%s[/color]" % ["#7dff8a" if better else "#ff7d7d", "▲" if better else "▼", pct]
-		var val: String = m[3] % v
-		if diff != "":
-			val = "[color=#8a8f99]%s →[/color] [b]%s[/b]" % [m[3] % b, val]
+			var amount := ""
+			if key == "move":
+				amount = " %+.0fpt" % (v - b)   # もともと % の値なので差はポイントで
+			elif absf(b) >= 0.001:
+				amount = " %+.0f%%" % ((v - b) / absf(b) * 100.0)
+			diff = "[color=%s]%s%s[/color]" % ["#7dff8a" if better else "#ff7d7d", "▲" if better else "▼", amount]
+			changed += "[cell][color=#a8b0bf]%s[/color]   [/cell][cell][color=#8a8f99]%s →[/color] [b]%s[/b]   [/cell][cell]%s[/cell]" % [
+				m[0], bs, vs, diff]
 		else:
-			val = "[b]%s[/b]" % val
-		t += "[cell][color=#a8b0bf]%s[/color]   [/cell][cell]%s   [/cell][cell]%s[/cell]" % [m[0], val, diff]
-	t += "[/table]"
+			same += "[cell][color=#a8b0bf]%s[/color]   [/cell][cell][b]%s[/b]   [/cell][cell][/cell]" % [m[0], vs]
+	var t := "[table=3]" + changed + same + "[/table]"
 	var src: GunInstance = now.get("_gun", g)
 	var extra := PackedStringArray()
 	if src.spinup > 0.0:
