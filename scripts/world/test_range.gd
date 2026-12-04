@@ -25,8 +25,8 @@ var _console_label: Label3D
 ## 出撃ゲート(拠点だけ)。E でランに出る
 var _gate: Node3D
 const RUN_SCENE := "res://scenes/run.tscn"
-## パーツの在庫 {パーツ id: 個数}
-var inventory := {}
+## パーツの在庫 [{id, seed}](PartRoll)
+var inventory: Array = []
 ## 試遊用: パーツを在庫に関係なく何でも付けられる
 var unlimited := true
 ## 敵が落とす銃のうち、コア(パーツが付く銃)の割合
@@ -73,6 +73,11 @@ func _ready() -> void:
 			start_parts = a.trim_prefix("--parts=").split(",", false)
 		elif a == "--no-unlimited":
 			unlimited = false
+		elif a.begins_with("--give-parts="):
+			# 開発用: 抽選済みのパーツを N 個在庫に入れて始める
+			for k in int(a.trim_prefix("--give-parts=")):
+				var p: Dictionary = GunParts.PARTS[_rng.randi() % GunParts.PARTS.size()]
+				inventory.append({"id": p.id, "seed": _rng.randi() | 1})
 	if GunViewer.carry_gun:
 		# 観察台から戻ったときは、見ていた銃をそのまま持つ
 		_player.holder.give(GunViewer.carry_gun)
@@ -237,6 +242,7 @@ func start_run(seed_val := -1) -> void:
 	for g in _player.holder.slots:
 		var d := GunLibrary.to_data(g)
 		d.parts = {}
+		d.part_seeds = {}
 		guns.append(d)
 	RunState.start(seed_val if seed_val >= 0 else randi(), guns)
 	get_tree().change_scene_to_file.call_deferred(RUN_SCENE)
@@ -324,6 +330,7 @@ func _load_gun_types() -> void:
 func _bare(t: GunType) -> GunInstance:
 	var g := GunInstance.roll(t, _rng.randi())
 	g.parts.clear()
+	g.part_seeds.clear()
 	g.recompute()
 	g.ammo = g.magazine
 	g.speedloaders = g.speedloaders_max
@@ -432,16 +439,21 @@ func _dismantle(p: GunPickup) -> void:
 	if g.type.core_id == "":
 		_hud.call("toast", "%s はコアではないので分解できない" % g.display_name())
 		return
-	var pool: Array = g.parts.values()
-	var bonus := pool.is_empty()
-	if bonus:
+	# 付いていたパーツ(抽選込みでそのまま)。無ければそのコアのパーツから新しく1つ
+	var pool: Array = []
+	for slot in g.parts:
+		pool.append(g.part_item(slot))
+	if pool.is_empty():
 		for slot in GunParts.SLOT_ORDER:
 			for part in GunParts.parts_for(g.type.core_id, slot):
-				pool.append(part.id)
-	var id: String = pool[_rng.randi() % pool.size()]
-	inventory[id] = int(inventory.get(id, 0)) + 1
-	var part := GunParts.get_part(id)
-	_hud.call("toast", "分解: %s を手に入れた(%s)" % [part.name, GunParts.slot_name(part.slot)])
+				pool.append({"id": part.id, "seed": _rng.randi() | 1})
+	var item: Dictionary = pool[_rng.randi() % pool.size()]
+	if int(item.seed) == 0:
+		item.seed = _rng.randi() | 1
+	inventory.append(item)
+	var part := GunParts.get_part(item.id)
+	_hud.call("toast", "分解: %s を手に入れた(%s・%s)" % [part.name, GunParts.slot_name(part.slot),
+		PartRoll.headline(PartRoll.make(item.id, int(item.seed)))])
 	p.queue_free()
 
 

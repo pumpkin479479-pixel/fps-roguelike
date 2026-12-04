@@ -106,11 +106,11 @@ func switch_to(idx: int) -> void:
 	_equip()
 
 
-## パーツを付け替えたあとに見た目と性能を作り直す(持ち替えの下げは短く)。外れたパーツの id を返す
-func refresh_parts() -> PackedStringArray:
+## パーツを付け替えたあとに見た目と性能を作り直す(持ち替えの下げは短く)。外れたパーツ [{id, seed}] を返す
+func refresh_parts() -> Array:
 	var g := gun()
 	if g == null:
-		return PackedStringArray()
+		return []
 	var keep := _view.position if _view else Vector3.ZERO
 	_equip()
 	swap_left = 0.08
@@ -119,7 +119,7 @@ func refresh_parts() -> PackedStringArray:
 	return _removed
 
 
-var _removed := PackedStringArray()
+var _removed: Array = []
 
 
 func _equip() -> void:

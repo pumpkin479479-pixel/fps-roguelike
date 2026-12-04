@@ -38,10 +38,10 @@ var room := 0
 var phase := Phase.ENTRANCE
 ## 持っている銃 [{type, seed, parts}]
 var loadout: Array = []
-## パーツの在庫 {パーツ id: 個数}
-var inventory := {}
+## パーツの在庫 [{id, seed}](1個ずつ性能が違う。PartRoll)
+var inventory: Array = []
 var kills := 0
-## 手に入れたパーツの id(手に入れた順)
+## 手に入れたパーツ [{id, seed}](手に入れた順)
 var picked: Array = []
 var elapsed := 0.0
 ## "clear" / "dead" / ""(途中)
@@ -137,26 +137,28 @@ func part_pool() -> Array:
 	return out
 
 
-## 部屋 idx をクリアしたときの選択肢(重複なし)
-func roll_rewards(idx: int) -> Array:
+## 部屋 idx をクリアしたときの選択肢 [{id, seed}](種類の重複なし)。min_rarity 以上のレア度にする
+func roll_rewards(idx: int, min_rarity := 0) -> Array:
 	var rng := rng_for(idx, "reward")
 	var pool := part_pool()
 	var out := []
 	while out.size() < REWARD_CHOICES and not pool.is_empty():
 		var id: String = pool[rng.randi() % pool.size()]
 		pool.erase(id)
-		out.append(id)
+		out.append({"id": id, "seed": PartRoll.seed_at_least(id, rng.randi() | 1, min_rarity)})
 	return out
 
 
-## k 体目に倒した敵が落とすパーツ("" なら落とさない)
-func roll_drop(idx: int, k: int, kind: Enemy.Kind) -> String:
+## k 体目に倒した敵が落とすパーツ {id, seed}(空なら落とさない)
+func roll_drop(idx: int, k: int, kind: Enemy.Kind) -> Dictionary:
 	var rng := rng_for(idx, "drop%d" % k)
 	var chance := DROP_HEAVY if kind == Enemy.Kind.HEAVY else DROP_SHOOTER
 	if rng.randf() >= chance:
-		return ""
+		return {}
 	var pool := part_pool()
-	return pool[rng.randi() % pool.size()] if not pool.is_empty() else ""
+	if pool.is_empty():
+		return {}
+	return {"id": pool[rng.randi() % pool.size()], "seed": rng.randi() | 1}
 
 
 # ======================= 出来事 =======================
@@ -175,9 +177,9 @@ func enemy_killed() -> int:
 	return kills
 
 
-func take_part(id: String) -> void:
-	inventory[id] = int(inventory.get(id, 0)) + 1
-	picked.append(id)
+func take_part(item: Dictionary) -> void:
+	inventory.append(item.duplicate())
+	picked.append(item.duplicate())
 
 
 func finish(how: String, guns: Array) -> void:
@@ -191,7 +193,7 @@ func finish(how: String, guns: Array) -> void:
 func to_dict() -> Dictionary:
 	return {
 		"seed": seed_value, "room": room, "phase": phase, "loadout": loadout.duplicate(true),
-		"inventory": inventory.duplicate(), "kills": kills, "picked": picked.duplicate(),
+		"inventory": inventory.duplicate(true), "kills": kills, "picked": picked.duplicate(true),
 		"elapsed": elapsed, "result": result, "rooms": room_count(),
 	}
 
@@ -202,9 +204,9 @@ static func from_dict(d: Dictionary) -> RunState:
 	r.room = d.room
 	r.phase = d.phase
 	r.loadout = d.loadout.duplicate(true)
-	r.inventory = d.inventory.duplicate()
+	r.inventory = d.inventory.duplicate(true)
 	r.kills = d.kills
-	r.picked = d.picked.duplicate()
+	r.picked = d.picked.duplicate(true)
 	r.elapsed = d.elapsed
 	r.result = d.result
 	return r

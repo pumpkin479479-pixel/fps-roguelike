@@ -52,7 +52,7 @@ func _ready() -> void:
 	_check("敵がパーツを落とす (%d 個)" % drops.size(), drops.size() >= 3)
 
 	# 在庫のパーツを付け替え画面と同じ手順で付ける
-	var inv: Dictionary = r.get("inventory")
+	var inv: Array = r.get("inventory")
 	_check("在庫は RunState と同じもの", inv == st.inventory and not inv.is_empty())
 
 	# 出口

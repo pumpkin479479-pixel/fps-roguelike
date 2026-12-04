@@ -17,10 +17,10 @@ static func summary(r: Dictionary, with_result := true) -> String:
 	var head := ("クリア  " if r.result == "clear" else "倒れた  ") if with_result else ""
 	lines.append("%s部屋 %d / %d  撃破 %d  %s" % [head, reached, int(r.rooms), int(r.kills), time_text(r.elapsed)])
 	var names := PackedStringArray()
-	for id in r.picked:
-		var p := GunParts.get_part(id)
+	for it in r.picked:
+		var p := GunParts.get_part(it.id)
 		if not p.is_empty():
-			names.append(p.name)
+			names.append("%s(%s)" % [p.name, GunInstance.RARITY_NAMES[PartRoll.make(it.id, int(it.seed)).rarity]])
 	lines.append("拾ったパーツ %d: %s" % [names.size(), " / ".join(names) if not names.is_empty() else "なし"])
 	for g in r.loadout:
 		var t := GunLibrary.find(g.type)

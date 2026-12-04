@@ -1,20 +1,24 @@
 class_name PartPickup
 extends Area3D
 ## 床に落ちているパーツ1つ。E で拾うと在庫に入る(Tab の付け替え画面で使う)。
-## 見た目は役割の色の箱(伸ばす = 青、補う = 緑、尖らせる = 赤)。
+## 見た目は役割の色の箱(伸ばす = 青、補う = 緑、尖らせる = 赤)。レア度が高いほど大きい。札の色はレア度。
 ## group が空でなければ「報酬の選択肢」: 同じ group のどれか1つを拾うと残りは消える。
 
 const ROLE_COLORS := [Color(0.35, 0.65, 1.0), Color(0.4, 0.95, 0.5), Color(1.0, 0.4, 0.3)]
 
 var part_id := ""
+## 性能の抽選 seed(PartRoll)
+var part_seed := 0
 var group := ""
 var _box: MeshInstance3D
 var _t := 0.0
 
 
-static func create(id: String, pos: Vector3, choice_group := "") -> PartPickup:
+## item = {id, seed}
+static func create(item: Dictionary, pos: Vector3, choice_group := "") -> PartPickup:
 	var p := PartPickup.new()
-	p.part_id = id
+	p.part_id = item.id
+	p.part_seed = int(item.seed)
 	p.group = choice_group
 	p.position = pos
 	return p
@@ -24,11 +28,23 @@ func part() -> Dictionary:
 	return GunParts.get_part(part_id)
 
 
+func item() -> Dictionary:
+	return {"id": part_id, "seed": part_seed}
+
+
+func roll() -> Dictionary:
+	return PartRoll.make(part_id, part_seed)
+
+
 ## 画面に出す説明(名前・枠・付くコア・役割・効果)
 func describe() -> String:
 	var p := part()
 	var core := "共通" if p.core == "" else String(GunParts.CORE_NAMES.get(p.core, p.core))
-	return "%s  [%s]\n%s・%s\n%s" % [p.name, GunParts.ROLE_NAMES[p.role], GunParts.slot_name(p.slot), core, p.desc]
+	var lines := PackedStringArray()
+	for l in PartRoll.stat_lines(roll()):
+		lines.append(l[0])
+	return "%s  [%s]  %s\n%s・%s  %s\n%s" % [p.name, GunParts.ROLE_NAMES[p.role], PartRoll.headline(roll()),
+		GunParts.slot_name(p.slot), core, p.desc, "\n".join(lines)]
 
 
 func _ready() -> void:
@@ -46,7 +62,8 @@ func _ready() -> void:
 	var c: Color = ROLE_COLORS[p.role]
 	_box = MeshInstance3D.new()
 	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.45, 0.45, 0.45)
+	var r := roll()
+	mesh.size = Vector3.ONE * (0.38 + 0.06 * int(r.rarity))
 	_box.mesh = mesh
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = c
@@ -66,8 +83,8 @@ func _ready() -> void:
 
 	var label := Label3D.new()
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.text = "%s\n%s" % [p.name, GunParts.slot_name(p.slot)]
-	label.modulate = c.lightened(0.3)
+	label.text = "%s\n%s・%s" % [p.name, GunParts.slot_name(p.slot), GunInstance.RARITY_NAMES[r.rarity]]
+	label.modulate = GunInstance.RARITY_COLORS[r.rarity]
 	label.outline_size = 10
 	label.font_size = 48
 	label.pixel_size = 0.004

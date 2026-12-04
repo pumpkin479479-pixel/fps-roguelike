@@ -19,6 +19,8 @@ var rarity := Rarity.COMMON
 
 ## 付いているパーツ {枠: パーツ id}
 var parts := {}
+## 付いているパーツの抽選 seed {枠: seed}(PartRoll。無い / 0 は標準品)
+var part_seeds := {}
 ## パーツを付ける前の性能(ばらつき込み)
 var base := {}
 
@@ -80,6 +82,9 @@ static func roll(gun_type: GunType, seed_val: int, lvl := 1) -> GunInstance:
 	}
 	# パーツの抽選は性能のばらつきの後(同じシードなら、パーツ付きでも素の性能は同じ)
 	g.parts = GunParts.roll_parts(gun_type.core_id, rng)
+	for slot in GunParts.SLOT_ORDER:
+		if g.parts.has(slot):
+			g.part_seeds[slot] = rng.randi() | 1
 	g.recompute()
 	g.ammo = g.magazine
 	g.speedloaders = g.speedloaders_max
@@ -106,11 +111,14 @@ func recompute() -> void:
 	empty_melee_mult = 1.0
 	ads_spread = 0.4
 	ads_zoom = 0.0
+	for slot in part_seeds.keys():
+		if not parts.has(slot):
+			part_seeds.erase(slot)
 	for slot in parts:
 		var p := GunParts.get_part(parts[slot])
 		if p.is_empty():
 			continue
-		var m: Dictionary = p.mods
+		var m: Dictionary = part_roll(slot).mods
 		for k in m:
 			match k:
 				"magazine_mul": mag_mul *= m[k]
@@ -147,6 +155,28 @@ func recompute() -> void:
 	pierce = type.pierce + p_add
 	ammo = mini(ammo, magazine)
 	speedloaders = mini(speedloaders, speedloaders_max)
+
+
+## 枠に付いているパーツの抽選結果
+func part_roll(slot: String) -> Dictionary:
+	return PartRoll.make(parts.get(slot, ""), int(part_seeds.get(slot, 0)))
+
+
+## 枠に付いているパーツ {id, seed}("" なら付いていない)
+func part_item(slot: String) -> Variant:
+	if not parts.has(slot):
+		return ""
+	return {"id": parts[slot], "seed": int(part_seeds.get(slot, 0))}
+
+
+## パーツを付ける / 外す(item = {id, seed} か "")。recompute はしない
+func set_part(slot: String, item: Variant) -> void:
+	if item is Dictionary:
+		parts[slot] = item.id
+		part_seeds[slot] = int(item.seed)
+	else:
+		parts.erase(slot)
+		part_seeds.erase(slot)
 
 
 static func _v(rng: RandomNumberGenerator) -> float:

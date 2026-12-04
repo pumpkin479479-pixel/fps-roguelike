@@ -156,9 +156,10 @@ static func choice_of(g: GunInstance) -> Dictionary:
 	return c
 
 
-## モデルに選んだパーツを表示する
+## モデルに選んだパーツを表示する。抽選の出来に合わせて部品を伸び縮みさせる(PartRoll の length / size)
 static func apply_visual(view: Node, g: GunInstance) -> void:
 	GunVisual.show_default_parts(view, choice_of(g))
+	PartShape.apply(view, g)
 
 
 ## 今の見た目で、この枠の候補 letter が付けられるか(入れ子の枠は、親の候補が表示中のときだけ付く)。
@@ -173,9 +174,9 @@ static func attachable(view: Node, slot: String, letter: String) -> bool:
 	return false
 
 
-## 付けられないパーツを外す(銃身を変えてマズル枠が無くなった等)。外したパーツの id を返す
-static func drop_unattachable(view: Node, g: GunInstance) -> PackedStringArray:
-	var removed := PackedStringArray()
+## 付けられないパーツを外す(銃身を変えてマズル枠が無くなった等)。外したパーツ [{id, seed}] を返す
+static func drop_unattachable(view: Node, g: GunInstance) -> Array:
+	var removed: Array = []
 	apply_visual(view, g)
 	# 外側の枠から順に確かめる(銃身を外すと中の枠も消えるので、1つずつ外して見た目を更新)
 	for slot in SLOT_ORDER + g.parts.keys():
@@ -183,8 +184,8 @@ static func drop_unattachable(view: Node, g: GunInstance) -> PackedStringArray:
 			continue
 		var p := get_part(g.parts[slot])
 		if p.is_empty() or not attachable(view, slot, p.letter):
-			removed.append(g.parts[slot])
-			g.parts.erase(slot)
+			removed.append(g.part_item(slot))
+			g.set_part(slot, "")
 			apply_visual(view, g)
 	if not removed.is_empty():
 		g.recompute()

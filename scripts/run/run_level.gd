@@ -19,7 +19,7 @@ const HUB_SCENE := "res://scenes/armory.tscn"
 const END_DELAY := 3.5
 
 ## HUD / 付け替え画面が読む値(試射場と同じ名前)
-var inventory := {}
+var inventory: Array = []
 var unlimited := false
 var enemies_on := true
 var storm := false
@@ -252,9 +252,9 @@ func _enter_room(k: int) -> void:
 func _on_enemy_killed(e: Enemy) -> void:
 	var n := state.enemy_killed()
 	_player.holder.on_kill()
-	var id := state.roll_drop(state.room, n, e.kind)
-	if id != "":
-		call_deferred("add_child", PartPickup.create(id, _ground_below(e.global_position)))
+	var drop := state.roll_drop(state.room, n, e.kind)
+	if not drop.is_empty():
+		call_deferred("add_child", PartPickup.create(drop, _ground_below(e.global_position)))
 
 
 func _clear_room() -> void:
@@ -341,8 +341,8 @@ func looked_part() -> PartPickup:
 
 
 func pick(p: PartPickup) -> void:
-	state.take_part(p.part_id)
-	_hud.call("toast", "拾った: %s(%s)  Tab で付ける" % [p.part().name, GunParts.slot_name(p.part().slot)])
+	state.take_part(p.item())
+	_hud.call("toast", "拾った: %s(%s・%s)  Tab で付ける" % [p.part().name, GunParts.slot_name(p.part().slot), PartRoll.headline(p.roll())])
 	if p.group != "":
 		for n in get_tree().get_nodes_in_group("part_pickups"):
 			if n != p and (n as PartPickup).group == p.group:
@@ -400,9 +400,7 @@ func _ui_label(size: int) -> Label:
 
 func _process(_dt: float) -> void:
 	var vp := get_viewport().get_visible_rect().size
-	var total := 0
-	for id in state.inventory:
-		total += int(state.inventory[id])
+	var total := state.inventory.size()
 	var room_txt := "入口"
 	if state.phase == RunState.Phase.DONE:
 		room_txt = "ラン終了"
@@ -416,7 +414,7 @@ func _process(_dt: float) -> void:
 	_look.visible = p != null
 	if p:
 		_look.text = "[E] 拾う%s\n%s" % ["(報酬: 1つだけ)" if p.group != "" else "", p.describe()]
-		_look.modulate = PartPickup.ROLE_COLORS[p.part().role].lightened(0.4)
+		_look.modulate = GunInstance.RARITY_COLORS[p.roll().rarity].lightened(0.2)
 		_look.reset_size()
 		_look.position = vp * 0.5 + Vector2(40, 30)
 	_banner.reset_size()

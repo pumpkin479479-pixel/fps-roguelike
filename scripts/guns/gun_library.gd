@@ -1,7 +1,7 @@
 class_name GunLibrary
 extends RefCounted
 ## data/guns/ の銃種を読んで id で引けるようにする。
-## 銃を数値だけ({type, seed, parts})にして渡す / 戻すのもここ(ラン状態・将来の通信用)。
+## 銃を数値だけ({type, seed, parts, part_seeds})にして渡す / 戻すのもここ(ラン状態・将来の通信用)。
 
 const GUN_DIR := "res://data/guns/"
 
@@ -30,18 +30,19 @@ static func _load() -> void:
 				_types[t.id] = t
 
 
-## 銃 → {type, seed, parts}。性能は type と seed から再現できるので、これだけで足りる
+## 銃 → {type, seed, parts, part_seeds}。性能は type と seed から再現できるので、これだけで足りる
 static func to_data(g: GunInstance) -> Dictionary:
-	return {"type": g.type.id, "seed": g.seed_value, "parts": g.parts.duplicate()}
+	return {"type": g.type.id, "seed": g.seed_value, "parts": g.parts.duplicate(), "part_seeds": g.part_seeds.duplicate()}
 
 
-## {type, seed, parts} → 銃(弾は満タン)
+## {type, seed, parts, part_seeds} → 銃(弾は満タン)
 static func from_data(d: Dictionary) -> GunInstance:
 	var t := find(d.type)
 	if t == null:
 		return null
 	var g := GunInstance.roll(t, int(d.seed))
 	g.parts = (d.parts as Dictionary).duplicate()
+	g.part_seeds = (d.get("part_seeds", {}) as Dictionary).duplicate()
 	g.recompute()
 	g.ammo = g.magazine
 	g.speedloaders = g.speedloaders_max
