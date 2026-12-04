@@ -132,6 +132,25 @@ func _ready() -> void:
 	_check("突撃が近づいて殴る (%.1f 秒後)" % t_hit, t_hit > 0.7)
 	_check("突撃は床の上に立つ (高さ %.2f)" % ch.global_position.y, absf(ch.global_position.y - 0.9) < 0.15)
 	ch.queue_free()
+
+	# 銃床殴り(近接パーツなしの V): 当たって、向こうへ押され、突撃は止まる
+	await _frames(2)
+	var cam := player.camera
+	var fwd := -cam.global_basis.z
+	fwd.y = 0
+	fwd = fwd.normalized()
+	var ch2 := Enemy.new().setup(Enemy.Kind.CHARGER, pp + fwd * 1.8 + Vector3(0, 0.9, 0))
+	add_child(ch2)
+	await _frames(1)
+	player.holder.set("_melee_cd", 0.0)
+	var hits: int = player.holder.bash()
+	var bash_from := ch2.global_position
+	await _frames(20)
+	player.global_position = pp
+	var moved := (ch2.global_position - bash_from).dot(fwd)
+	_check("銃床殴りが当たる (%d 体、体力 %.0f)" % [hits, ch2.hp], hits == 1 and ch2.hp <= ch2.max_hp - GunHolder.BASH_DAMAGE + 0.1)
+	_check("銃床殴りで押し返す (%.1f m)" % moved, moved > 1.0)
+	ch2.queue_free()
 	player.hp = player.max_hp
 	await _frames(2)
 

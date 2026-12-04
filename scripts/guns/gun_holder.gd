@@ -48,6 +48,15 @@ var _spin_angle := 0.0
 ## 近接: 次に振れるまでの時間、突きの動き(1 → 0)、ドリルが回っているか
 var _melee_cd := 0.0
 var _stab_t := 0.0
+## 銃床殴りの動き(1 → 0)
+var _bash_t := 0.0
+
+## 標準の近接: 近接パーツが無くても V で銃床で殴る(弱いがノックバック付き)。
+## 近接パーツ(銃剣・ドリル)を付けるとそちらに置き換わる
+const BASH_DAMAGE := 25.0
+const BASH_COOLDOWN := 0.7
+const BASH_REACH := 2.4
+const BASH_KNOCK := 9.0
 var drilling := false
 ## 今のリロードがスピードローダーを使ったか
 var fast_reload := false
@@ -208,6 +217,7 @@ func _process(dt: float) -> void:
 	# 近接: V(銃剣は押した瞬間、ドリルは押している間)。弾切れのドリルは左クリックでも回る
 	_melee_cd -= dt
 	_stab_t = maxf(0.0, _stab_t - dt * 4.0)
+	_bash_t = maxf(0.0, _bash_t - dt * 4.5)
 	var melee_key := Input.is_action_pressed("melee") and captured
 	var empty_drill := g.melee == "drill" and g.ammo <= 0 and trigger and not reloading
 	drilling = g.melee == "drill" and (melee_key or empty_drill) and swap_left <= 0.0
@@ -226,6 +236,8 @@ func _process(dt: float) -> void:
 		_melee(g, g.melee_damage, 3.2, false)
 		if _player:
 			_player.lunge(7.0)
+	elif g.melee == "" and Input.is_action_just_pressed("melee") and captured:
+		bash()
 
 	# ガトリング: 引き金を引いている間だけ回り、回るほど速く撃てる
 	if g.spinup > 0.0:
@@ -278,11 +290,17 @@ func _process(dt: float) -> void:
 		if _stab_t > 0.0:
 			var st := sin(_stab_t * PI)
 			_view.position += Vector3(-0.03 * st, 0.02 * st, -0.32 * st)
+		# 銃床殴り: 銃を横に倒しながら前へ振り出す
+		var bash_rot := 0.0
+		if _bash_t > 0.0:
+			var bt := sin(_bash_t * PI)
+			_view.position += Vector3(-0.12 * bt, 0.03 * bt, -0.22 * bt)
+			bash_rot = 0.9 * bt
 		if drilling:
 			_view.position += Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), 0) * 0.004 + Vector3(0, 0, -0.05)
 		rotation = HIP_ROT * (1.0 - _aim_t)
 		_view.rotation = Vector3(kick * g.type.kick_flip + (reload_rot.x if reloading else 0.0) + _ads_pitch * _aim_t,
-			reload_rot.y if reloading else 0.0, reload_rot.z if reloading else 0.0)
+			(reload_rot.y if reloading else 0.0) + bash_rot * 0.5, (reload_rot.z if reloading else 0.0) + bash_rot)
 		_update_bolt(dt, g)
 		if _rig:
 			_rig.update(dt, get_tree().current_scene, _player.velocity if _player else Vector3.ZERO, _rng)
@@ -319,12 +337,25 @@ func on_kill() -> void:
 			g.speedloaders += 1
 
 
-## 正面の扇形(半角 40°)の中の敵に当てる
-func _melee(g: GunInstance, dmg: float, reach: float, boosted: bool) -> void:
+## 銃床で殴る(近接パーツが無いときの V)。当たった数を返す
+func bash() -> int:
+	var g := gun()
+	if g == null or _melee_cd > 0.0 or swap_left > 0.0:
+		return 0
+	if reloading:
+		_cancel_reload()
+	_melee_cd = BASH_COOLDOWN
+	_bash_t = 1.0
+	return _melee(g, BASH_DAMAGE, BASH_REACH, false, BASH_KNOCK)
+
+
+## 正面の扇形(半角 40°)の中の敵に当てる。knock > 0 なら当たった敵を向こうへ押す
+func _melee(g: GunInstance, dmg: float, reach: float, boosted: bool, knock := 0.0) -> int:
 	var cam := get_viewport().get_camera_3d()
 	var origin := cam.global_position
 	var fwd := -cam.global_basis.z
 	var total := 0.0
+	var hits := 0
 	for n in get_tree().get_nodes_in_group("enemies"):
 		var e := n as Node3D
 		if e == null or e.get("dead"):
@@ -338,9 +369,15 @@ func _melee(g: GunInstance, dmg: float, reach: float, boosted: bool) -> void:
 			continue
 		e.call("take_damage", dmg)
 		total += dmg
+		hits += 1
+		if knock > 0.0 and e.has_method("knockback"):
+			var push := Vector3(to.x, 0, to.z)
+			push = push.normalized() if push.length() > 0.05 else Vector3(fwd.x, 0, fwd.z).normalized()
+			e.call("knockback", push * knock)
 	if total > 0.0:
 		_kick = minf(_kick + 0.3, 1.5)
 		melee_hit.emit(total, boosted)
+	return hits
 
 
 func _fire(g: GunInstance) -> void:

@@ -85,6 +85,8 @@ var _cs := CState.CHASE
 var _cs_t := 0.0
 var _dir := Vector3.FORWARD
 var _hit_done := false
+## 殴られて押される速さ(だんだん弱まる)
+var _kb := Vector3.ZERO
 
 static var _textures := {}
 
@@ -157,6 +159,9 @@ func _process(dt: float) -> void:
 	else:
 		# ふわふわ漂う
 		var amp := 3.0 if kind == Kind.SHOOTER else 1.2
+		if _kb.length() > 0.01:
+			_anchor += _kb * dt
+			_kb = _kb.move_toward(Vector3.ZERO, dt * 25.0)
 		position = _anchor + Vector3(sin(_t * 0.6) * amp, sin(_t * 1.4) * 0.4, cos(_t * 0.45) * amp)
 		if player and global_position.distance_to(player.global_position) < RANGE * (1.5 if is_boss else 1.0):
 			glow = _attack_process(dt, player.global_position + Vector3(0, AIM_H, 0))
@@ -343,6 +348,9 @@ func _charger_process(dt: float, player: Node3D) -> float:
 		CState.RECOVER:
 			if _cs_t <= 0.0:
 				_cs = CState.CHASE
+	if _kb.length() > 0.01:
+		_walk(_kb.normalized(), _kb.length() * dt)
+		_kb = _kb.move_toward(Vector3.ZERO, dt * 25.0)
 	_separate(dt)
 	_stick_to_floor(dt)
 	return glow
@@ -405,6 +413,17 @@ func _dummy_process(dt: float) -> void:
 		sum += h[1]
 	var span := clampf(now - float(_hits[0][0]), 0.5, 3.0)
 	_label.text = "DPS %d\n1回 %d" % [roundi(sum / span), roundi(_burst)]
+
+
+## 殴られて押される(プレイヤーの銃床殴り)。突撃は溜め・突進が止まってよろける。
+## 重装は半分、ボスとカカシは動かない
+func knockback(v: Vector3) -> void:
+	if dead or is_boss or kind == Kind.DUMMY:
+		return
+	_kb = v * (0.5 if kind == Kind.HEAVY else 1.0)
+	if kind == Kind.CHARGER:
+		_cs = CState.RECOVER
+		_cs_t = maxf(_cs_t, 0.7)
 
 
 func take_damage(amount: float) -> void:
