@@ -24,7 +24,10 @@ func _ready() -> void:
 	_check("1丁目はスパロウ", g.type.core_id == "sparrow")
 	panel.toggle()
 	await get_tree().process_frame
-	_check("開くと持ち物が4マス", _tiles(panel) == 4)
+	_check("最初は付く物だけ: ハウンド専用は出ない (%d)" % _tiles(panel), _tiles(panel) == 3)
+	panel.set("_only_fit", false)
+	panel.call("_rebuild_inventory")
+	_check("チェックを外すと持ち物が4マス", _tiles(panel) == 4)
 	_check("4個とも NEW", _tiles(panel, true) == 4)
 
 	panel.call("_equip_item", {"id": "sp_drum", "seed": 11})
@@ -50,7 +53,6 @@ func _ready() -> void:
 	panel.set("_only_fit", true)
 	panel.call("_rebuild_inventory")
 	_check("この銃に付く物だけ: ハウンド専用が消える (%d)" % _tiles(panel), _tiles(panel) == 2)
-	panel.set("_only_fit", false)
 
 	panel.call("_hover_item", {"id": "sp_drum", "seed": 11})
 	var stats: RichTextLabel = panel.get("_stats")
@@ -62,6 +64,7 @@ func _ready() -> void:
 	panel.toggle()
 	await get_tree().process_frame
 	_check("閉じて開き直すと NEW は消える", _tiles(panel, true) == 0)
+	_check("閉じても「付く物だけ」はそのまま", panel.get("_only_fit") == true)
 	print("[panel] 失敗 %d 件" % _fail)
 	get_tree().quit(1 if _fail > 0 else 0)
 

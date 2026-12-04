@@ -52,7 +52,8 @@ var _unlimited_btn: Button
 var _empty_label: Label
 
 var _filter := ""
-var _only_fit := false
+## 基本は今の銃に付く物だけ出す(12/4 アル)。チェックを外すと全部
+var _only_fit := true
 var _sort := 0
 var _before := {}
 ## 指しているもの: {"item": {id, seed}} / {"slot": 枠} / {}
@@ -133,6 +134,7 @@ func _build() -> void:
 	left.add_child(opt)
 	_fit_btn = CheckBox.new()
 	_fit_btn.text = "この銃に付く物だけ"
+	_fit_btn.button_pressed = _only_fit
 	_fit_btn.toggled.connect(func(on: bool):
 		_only_fit = on
 		_rebuild_inventory())
@@ -409,18 +411,25 @@ func _rebuild_inventory() -> void:
 		for p in GunParts.PARTS:
 			items.append({"item": {"id": p.id, "seed": 0}, "order": -1, "inf": true})
 	# 枠ごとの数(絞り込みボタンに出す)
+	# 「付く物だけ」のときは付く物の数
 	var counts := {}
+	var fit_counts := {}
+	var fit_all := 0
 	for e in items:
 		if not e.inf:
 			var s: String = GunParts.get_part(e.item.id).slot
 			counts[s] = int(counts.get(s, 0)) + 1
-	_inv_title.text = "持ち物  %d 個" % inv.size()
+			if _fit_reason(e.item) == "":
+				fit_counts[s] = int(fit_counts.get(s, 0)) + 1
+				fit_all += 1
+	_inv_title.text = "持ち物  %d 個(この銃に付く %d)" % [inv.size(), fit_all]
 	for c in _filter_row.get_children():
 		_filter_row.remove_child(c)
 		c.queue_free()
-	_add_filter("", "全部 %d" % inv.size())
+	var shown_counts := fit_counts if _only_fit else counts
+	_add_filter("", "全部 %d" % (fit_all if _only_fit else inv.size()))
 	for s in GunParts.SLOT_ORDER:
-		_add_filter(s, "%s %d" % [GunParts.slot_name(s), int(counts.get(s, 0))])
+		_add_filter(s, "%s %d" % [GunParts.slot_name(s), int(shown_counts.get(s, 0))])
 	# 絞り込み
 	var shown: Array = []
 	for e in items:
