@@ -184,7 +184,8 @@ func _process(dt: float) -> void:
 		switch_to(0)
 	elif Input.is_action_just_pressed("weapon_2"):
 		switch_to(1)
-	elif Input.is_action_just_pressed("weapon_next") or Input.is_action_just_pressed("weapon_prev"):
+	elif (Input.is_action_just_pressed("weapon_next") or Input.is_action_just_pressed("weapon_prev")) \
+			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:   # 付け替え画面で持ち物欄をスクロールしても持ち替えない
 		switch_to((current + 1) % slots.size())
 	g = gun()
 
