@@ -50,6 +50,8 @@ var entered: Array = []
 var chests_opened: Array = []
 ## 倒した中ボス・ボス("mid" / "boss")
 var bosses: Array = []
+## マルチ: 仲間が持っているコア(ドロップ・宝箱の候補に混ぜる。ホストが決めて配る)
+var team_cores: Array = []
 
 var _plan: Array = []
 
@@ -84,13 +86,17 @@ func rng_for(idx: int, what: String) -> RandomNumberGenerator:
 
 # ======================= 報酬の抽選 =======================
 
-## 持っているコアに付くパーツの候補(共通パーツ + そのコア専用)
-func part_pool() -> Array:
+## 持っているコアに付くパーツの候補(共通パーツ + そのコア専用)。
+## own_only = false なら仲間のコアの分も混ぜる(みんなで取り合うドロップ・宝箱)
+func part_pool(own_only := false) -> Array:
 	var cores := {}
 	for g in loadout:
 		var t := GunLibrary.find(g.type)
 		if t and t.core_id != "":
 			cores[t.core_id] = true
+	if not own_only:
+		for c in team_cores:
+			cores[c] = true
 	var out := []
 	for p in GunParts.PARTS:
 		if p.core == "" or cores.has(p.core):
@@ -98,10 +104,11 @@ func part_pool() -> Array:
 	return out
 
 
-## 区画 idx の報酬の選択肢 [{id, seed}](種類の重複なし)。min_rarity 以上のレア度にする
-func roll_rewards(idx: int, min_rarity := 0) -> Array:
-	var rng := rng_for(idx, "reward")
-	var pool := part_pool()
+## 区画 idx の報酬の選択肢 [{id, seed}](種類の重複なし)。min_rarity 以上のレア度にする。
+## 報酬は各自で選ぶので、自分のコアだけから。who(マルチの参加者番号)ごとに中身が変わる
+func roll_rewards(idx: int, min_rarity := 0, who := 1) -> Array:
+	var rng := rng_for(idx, "reward" if who == 1 else "reward%d" % who)
+	var pool := part_pool(true)
 	var out := []
 	while out.size() < REWARD_CHOICES and not pool.is_empty():
 		var id: String = pool[rng.randi() % pool.size()]
@@ -175,6 +182,25 @@ func to_dict() -> Dictionary:
 		"elapsed": elapsed, "result": result, "rooms": room_count(), "entered": entered.duplicate(),
 		"chests_opened": chests_opened.duplicate(), "bosses": bosses.duplicate(),
 	}
+
+
+## みんなで共有する分(ホストが配る)。在庫・持っている銃・拾った物は各自のもの
+func shared_dict() -> Dictionary:
+	return {
+		"room": room, "phase": phase, "kills": kills, "elapsed": elapsed, "entered": entered.duplicate(),
+		"chests_opened": chests_opened.duplicate(), "bosses": bosses.duplicate(), "team_cores": team_cores.duplicate(),
+	}
+
+
+## ホストから来た共有の分を反映する
+func apply_shared(d: Dictionary) -> void:
+	room = int(d.get("room", room))
+	kills = int(d.get("kills", kills))
+	elapsed = float(d.get("elapsed", elapsed))
+	entered = (d.get("entered", entered) as Array).duplicate()
+	chests_opened = (d.get("chests_opened", chests_opened) as Array).duplicate()
+	bosses = (d.get("bosses", bosses) as Array).duplicate()
+	team_cores = (d.get("team_cores", team_cores) as Array).duplicate()
 
 
 static func from_dict(d: Dictionary) -> RunState:

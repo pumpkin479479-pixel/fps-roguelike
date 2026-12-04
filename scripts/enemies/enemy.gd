@@ -58,6 +58,19 @@ var is_boss := false
 ## 弾幕の濃さの倍率(F3 の弾幕ショーで上げる)
 var fury := 1.0
 
+## マルチ: 参加者の画面の敵は「写し」(remote)。動きはホストから届いた位置を追うだけで、
+## 受けたダメージはホストへ知らせる(体力を減らして倒すのはホストだけ)
+var remote := false
+## マルチで敵を見分ける番号(区画 × 100 + 何体目)
+var net_id := -1
+## 溜めの光の強さ(0〜1)。ホストが写しへ送る
+var glow_now := 0.0
+var _net_pos := Vector3.ZERO
+## ホストの敵が弾を撃ったとき(マルチで配る)。(位置, 速度, ダメージ, 大きさ, 弾幕の種類)
+static var net_shot := Callable()
+## 写しが撃たれた / 殴られたとき(ホストへ知らせる)。(net_id, ダメージ, 押す速さ)
+static var net_hit := Callable()
+
 var _sprite: Sprite3D
 var _label: Label3D
 var _recent_dmg := 0.0
@@ -152,7 +165,10 @@ func _process(dt: float) -> void:
 	if kind == Kind.DUMMY:
 		_dummy_process(dt)
 		return
-	var player := get_tree().get_first_node_in_group("player") as Node3D
+	if remote:
+		_remote_process(dt)
+		return
+	var player := _target()
 	var glow := 0.0
 	if kind == Kind.CHARGER:
 		glow = _charger_process(dt, player)
@@ -165,7 +181,50 @@ func _process(dt: float) -> void:
 		position = _anchor + Vector3(sin(_t * 0.6) * amp, sin(_t * 1.4) * 0.4, cos(_t * 0.45) * amp)
 		if player and global_position.distance_to(player.global_position) < RANGE * (1.5 if is_boss else 1.0):
 			glow = _attack_process(dt, player.global_position + Vector3(0, AIM_H, 0))
+	glow_now = glow
+	_draw_state(dt, glow)
 
+
+## 狙う相手: 一番近い、倒れていないプレイヤー(マルチでは仲間の分身も含む)
+func _target() -> Node3D:
+	var best: Node3D = null
+	var best_d := INF
+	for n in get_tree().get_nodes_in_group("players"):
+		var p := n as Node3D
+		if p == null or p.get("downed"):
+			continue
+		var d := p.global_position.distance_squared_to(global_position)
+		if d < best_d:
+			best_d = d
+			best = p
+	return best
+
+
+## 写し: ホストから届いた位置へなめらかに寄せる
+func _remote_process(dt: float) -> void:
+	if position.distance_to(_net_pos) > 8.0:
+		position = _net_pos
+	else:
+		position = position.lerp(_net_pos, clampf(dt * 15.0, 0.0, 1.0))
+	_draw_state(dt, glow_now)
+
+
+## ホストから届いた状態(位置・体力・溜めの光と色)
+func apply_net(pos: Vector3, hp_now: float, hp_max: float, glow: float, tint: Color) -> void:
+	if _net_pos == Vector3.ZERO and position == Vector3.ZERO:
+		position = pos
+	_net_pos = pos
+	hp = hp_now
+	max_hp = hp_max
+	glow_now = glow
+	_tint = tint
+
+
+func net_tint() -> Color:
+	return _tint
+
+
+func _draw_state(dt: float, glow: float) -> void:
 	# 被弾の白い光、溜めの光、ダメージ表示
 	_flash = maxf(0.0, _flash - dt * 8.0)
 	var f := 1.0 + _flash * 3.0
@@ -301,8 +360,9 @@ static func _level_dir(a: float, from: Vector3, target: Vector3) -> Vector3:
 
 
 func _shot(from: Vector3, vel: Vector3, pat: String, size: float) -> void:
-	if _bm:
-		_bm.spawn(from, vel, BulletManager.Team.ENEMY, 8.0 if size >= 0.7 else 6.0, 7.0, size, COLORS[pat])
+	var dmg := 8.0 if size >= 0.7 else 6.0
+	if _bm and _bm.spawn(from, vel, BulletManager.Team.ENEMY, dmg, 7.0, size, COLORS[pat]) and net_shot.is_valid():
+		net_shot.call(from, vel, dmg, size, pat)
 
 
 # ======================= 突撃(近接) =======================
@@ -420,6 +480,10 @@ func _dummy_process(dt: float) -> void:
 func knockback(v: Vector3) -> void:
 	if dead or is_boss or kind == Kind.DUMMY:
 		return
+	if remote:
+		if net_hit.is_valid():
+			net_hit.call(net_id, 0.0, v)
+		return
 	_kb = v * (0.5 if kind == Kind.HEAVY else 1.0)
 	if kind == Kind.CHARGER:
 		_cs = CState.RECOVER
@@ -436,11 +500,16 @@ func take_damage(amount: float) -> void:
 		_burst = amount if _burst_t <= 0.0 else _burst + amount
 		_burst_t = 0.05
 		return
-	hp -= amount
 	_flash = 1.0
 	_recent_dmg += amount
 	_recent_t = 0.8
 	_label.text = str(roundi(_recent_dmg))
+	if remote:
+		# 写しは体力を減らさない(ホストが減らして、倒れたら知らせてくる)
+		if net_hit.is_valid():
+			net_hit.call(net_id, amount, Vector3.ZERO)
+		return
+	hp -= amount
 	if hp <= 0.0:
 		dead = true
 		killed.emit(self)

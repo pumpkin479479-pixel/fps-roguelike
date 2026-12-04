@@ -11,6 +11,7 @@ extends Node3D
 ## 拾ったパーツは Tab の付け替え画面で付ける(敵が残っている間は不可)。倒れると拠点に戻る。
 ##
 ## 状態(進んだ区画、在庫、宝箱、撃破数など)は RunState に置き、このスクリプトは見た目と入力だけを受け持つ。
+## マルチの同期は子の RunSync(scripts/net/run_sync.gd)。つないでいるときだけ、ホストに頼む・ホストから受ける形に変わる。
 
 const WALL_H := 8.0
 const HUB_SCENE := "res://scenes/armory.tscn"
@@ -41,6 +42,7 @@ var _bosses := {}
 var _chests := {}
 var _portal: Node3D
 var _ending := false
+var sync: RunSync
 var _end_t := 0.0
 
 var _ui: CanvasLayer
@@ -85,7 +87,7 @@ func _ready() -> void:
 	_player.respawn_on_death = false
 	add_child(_player)
 	_player.add_to_group("player")
-	_player.died.connect(func(): _end_run("dead"))
+	_player.died.connect(_on_player_died)
 	_face_exit(0)
 	for d in state.loadout:
 		var g := GunLibrary.from_data(d)
@@ -102,6 +104,8 @@ func _ready() -> void:
 	_panel.setup(_player, self)
 	add_child(_panel)
 	_build_ui()
+	sync = RunSync.new().setup(self)
+	add_child(sync)
 	# 開発用: `-- --warp-seg=6` で区画 6 の入口から始める(手前の区画は飛ばす)
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--warp-seg="):
@@ -135,6 +139,8 @@ func notify(text: String) -> void:
 
 
 func _fighting() -> bool:
+	if sync and sync.puppet_count() > 0:
+		return true
 	for k in _alive:
 		if not (_alive[k] as Array).is_empty():
 			return true
@@ -181,12 +187,15 @@ func _build_stage() -> void:
 			lbl.modulate = Color(1.0, 0.5, 0.4)
 		if seg.chest != null:
 			_chests[i] = _make_chest(seg.chest, c)
-		for gd in seg.guns:
+		for j in seg.guns.size():
+			var gd: Array = seg.guns[j]
 			var grng := RandomNumberGenerator.new()
 			grng.seed = int(gd[2])
 			var t: GunType = cores[grng.randi() % cores.size()] if grng.randf() < 0.7 else types[grng.randi() % types.size()]
 			var gun := GunInstance.roll(t, grng.randi())
-			add_child(GunPickup.create(gun, gd[0]))
+			var gp := GunPickup.create(gun, gd[0])
+			gp.set_meta("net_id", "s%d_%d" % [i, j])  # マルチで同じ銃を指す番号(seed から全員同じ)
+			add_child(gp)
 	# 最初の区画の札
 	_sign("ラン seed %d\n奥のボスを倒して出口へ" % state.seed_value, StagePlan.center(_plan[0]) + Vector3(0, 3.2, -4), 64).billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 
@@ -300,25 +309,57 @@ func _physics_process(dt: float) -> void:
 			get_tree().change_scene_to_file.call_deferred(HUB_SCENE)
 		return
 	state.elapsed += dt
-	var k := _segment_at(_player.global_position)
-	if k >= 0 and not state.entered.has(k):
-		_enter_segment(k)
-	# 全滅した区画
-	for i in _alive.keys():
-		var list: Array = _alive[i]
-		var n := list.size()
-		list = list.filter(func(e): return is_instance_valid(e) and not e.dead)
-		_alive[i] = list
-		if n > 0 and list.is_empty():
-			_segment_cleared(i)
-	if _portal and _player.global_position.distance_to(_portal.global_position) < 1.8:
-		_end_run("clear")
+	# 区画に入ったか・倒しきったかはホストが決める(マルチでは誰か1人でも入れば敵が出る)
+	if Net.is_host():
+		for pos in _player_positions():
+			var k := _segment_at(pos)
+			if k >= 0 and not state.entered.has(k):
+				_enter_segment(k)
+		# 全滅した区画
+		for i in _alive.keys():
+			var list: Array = _alive[i]
+			var n := list.size()
+			list = list.filter(func(e): return is_instance_valid(e) and not e.dead)
+			_alive[i] = list
+			if n > 0 and list.is_empty():
+				_segment_cleared(i)
+				sync.segment_cleared(i)
+	if _portal and _player.global_position.distance_to(_portal.global_position) < 1.8 and not _player.downed:
+		if Net.is_host():
+			_end_run("clear")
+		else:
+			sync.request_portal()
+	if _player.downed:
+		return
 	if Input.is_action_just_pressed("interact") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_interact()
 	if Input.is_action_just_pressed("dismantle") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var gp := looked_pickup()
 		if gp:
-			dismantle(gp)
+			if Net.online() and gp.has_meta("net_id"):
+				sync.request_gun(gp, "dismantle")
+			else:
+				dismantle(gp)
+
+
+## 生きているプレイヤーの位置(自分と、マルチなら仲間)
+func _player_positions() -> Array:
+	var out := []
+	if not _player.downed:
+		out.append(_player.global_position)
+	if sync:
+		for id in sync.avatars:
+			var av: RemotePlayer = sync.avatars[id]
+			if not av.downed:
+				out.append(av.global_position)
+	return out
+
+
+func _on_player_died() -> void:
+	if Net.online() and not _ending:
+		sync.local_down()
+	else:
+		_end_run("dead")
 
 
 ## 位置がどの区画の中か(区画の端 0.8m は数えない。開口を少し越えたら入ったことにする)
@@ -343,6 +384,7 @@ func _enter_segment(k: int) -> void:
 		var is_boss: bool = seg.boss != "" and idx == seg.enemies.size() - 1
 		var fury: float = seg.fury * (StagePlan.BOSS_FURY[seg.boss] if is_boss else 1.0)
 		var en := Enemy.new().setup(e[0], e[1], fury)
+		en.net_id = k * 100 + idx
 		if is_boss:
 			en.max_hp *= StagePlan.BOSS_HP[seg.boss]
 			en.hp = en.max_hp
@@ -360,13 +402,23 @@ func _enter_segment(k: int) -> void:
 
 func _on_enemy_killed(e: Enemy, seg: int) -> void:
 	var n := state.enemy_killed()
-	_player.holder.on_kill()
+	if sync.enemy_killed(e) == Net.my_id():
+		_player.holder.on_kill()
 	if e.has_meta("boss"):
 		_boss_down(seg, String(e.get_meta("boss")), e.global_position)
+		sync.boss_down(seg, String(e.get_meta("boss")))
 		return
 	var drop := state.roll_drop(seg, n, e.kind)
 	if not drop.is_empty():
-		call_deferred("add_child", PartPickup.create(drop, _ground_below(e.global_position)))
+		_spawn_part(drop, _ground_below(e.global_position))
+
+
+## みんなで取り合うパーツを床に置く(マルチならホストが番号を付けて配る)
+func _spawn_part(item: Dictionary, pos: Vector3) -> void:
+	if Net.online():
+		sync.spawn_part(item, pos)
+	else:
+		call_deferred("add_child", PartPickup.create(item, pos))
 
 
 func _segment_cleared(k: int) -> void:
@@ -380,7 +432,8 @@ func _segment_cleared(k: int) -> void:
 func _boss_down(k: int, which: String, _at: Vector3) -> void:
 	state.boss_killed(which)
 	_player.hp = minf(_player.max_hp, _player.hp + RunState.BOSS_HEAL)
-	var choices := state.roll_rewards(k, RunState.REWARD_MIN_RARITY[which])
+	# 報酬は各自で選ぶ(自分の画面だけに、自分のコア用の3つが並ぶ)
+	var choices := state.roll_rewards(k, RunState.REWARD_MIN_RARITY[which], Net.my_id())
 	var group := "reward%d" % k
 	var c := StagePlan.center(_plan[k])
 	# 報酬は区画の中央付近に横に並べる
@@ -437,17 +490,28 @@ func _ground_below(p: Vector3) -> Vector3:
 # ======================= 拾う・開ける =======================
 
 func _interact() -> void:
+	# マルチでは、みんなで取り合う物はホストに頼む(先に頼んだ人が取る)。報酬の3択は各自の物なのでそのまま
+	var net := Net.online()
 	var p := looked_part()
 	if p:
-		pick(p)
+		if net and p.has_meta("net_id"):
+			sync.request_item(p)
+		else:
+			pick(p)
 		return
 	var gp := looked_pickup()
 	if gp:
-		take_gun(gp)
+		if net and gp.has_meta("net_id"):
+			sync.request_gun(gp, "take")
+		else:
+			take_gun(gp)
 		return
 	var ch := _looked_chest()
 	if ch >= 0:
-		open_chest(ch)
+		if net:
+			sync.request_chest(ch)
+		else:
+			open_chest(ch)
 
 
 func _ray(dist: float, mask: int) -> Dictionary:
@@ -515,7 +579,10 @@ func take_gun(gp: GunPickup) -> void:
 	var pos := gp.global_position
 	gp.queue_free()
 	if dropped:
-		add_child(GunPickup.create(dropped, pos))
+		if Net.online():
+			sync.spawn_gun(dropped, pos)
+		else:
+			add_child(GunPickup.create(dropped, pos))
 	_hud.call("toast", "持ち替えた: %s" % gp.gun.display_name())
 
 
@@ -549,6 +616,16 @@ func open_chest(k: int) -> void:
 	var ch: Node3D = _chests[k]
 	var out := ch.global_position + (_player.global_position - ch.global_position).normalized() * 1.3
 	add_child(PartPickup.create(item, Vector3(out.x, 0, out.z)))
+	_show_chest_opened(k)
+	_hud.call("toast", "宝箱: %s が出た" % GunParts.get_part(item.id).name)
+
+
+## 宝箱を開いた見た目にする
+func _show_chest_opened(k: int) -> void:
+	var ch: Node3D = _chests.get(k)
+	if ch == null or not is_instance_valid(ch) or ch.has_meta("opened"):
+		return
+	ch.set_meta("opened", true)
 	var mi := ch.get_child(0) as MeshInstance3D
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(0.35, 0.28, 0.2)
@@ -559,14 +636,15 @@ func open_chest(k: int) -> void:
 			c.modulate = Color(0.7, 0.7, 0.7)
 		elif c is OmniLight3D:
 			c.queue_free()
-	_hud.call("toast", "宝箱: %s が出た" % GunParts.get_part(item.id).name)
 
 
 # ======================= 終わり =======================
 
+## how: "clear" / "dead" / "lost"(マルチでホストとの接続が切れた)
 func _end_run(how: String) -> void:
 	if _ending or state.phase == RunState.Phase.DONE:
 		return
+	sync.end_run(how)  # ホストなら全員のランを終える
 	_ending = true
 	_end_t = END_DELAY
 	var guns: Array = []
@@ -581,7 +659,8 @@ func _end_run(how: String) -> void:
 	for n in get_tree().get_nodes_in_group("enemies"):
 		n.set_process(false)
 	_bm.clear()
-	_banner.text = ("クリア!" if how == "clear" else "倒れた…") + "\n" + RunHud.summary(RunState.last_result, false) + "\n\n拠点に戻る"
+	var head := "クリア!" if how == "clear" else ("ホストとの接続が切れた" if how == "lost" else "倒れた…")
+	_banner.text = head + "\n" + RunHud.summary(RunState.last_result, false) + "\n\n拠点に戻る"
 	_banner.modulate = Color(0.6, 1.0, 0.7) if how == "clear" else Color(1.0, 0.55, 0.5)
 	_banner.visible = true
 
@@ -617,7 +696,7 @@ func _process(_dt: float) -> void:
 	var marks := ""
 	if state.bosses.has("mid"):
 		marks += "  中ボス撃破"
-	var foe := 0
+	var foe := sync.puppet_count() if sync else 0
 	for k in _alive:
 		foe += (_alive[k] as Array).size()
 	_info.text = "%s%s   %s在庫パーツ %d   撃破 %d   %s" % [progress, marks, ("敵 %d   " % foe) if foe > 0 else "",

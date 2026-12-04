@@ -51,6 +51,8 @@ var state := State.NORMAL
 var dodge_cooldown := 0.0
 var invuln := 0.0
 var deaths := 0
+## マルチ: 倒れて仲間の復活待ち(敵に狙われない・動けない)
+var downed := false
 
 var _air_jumps := MAX_AIR_JUMPS
 var _coyote := 0.0
@@ -67,6 +69,8 @@ var _spawn_pos := Vector3.ZERO
 func _ready() -> void:
 	hp = max_hp
 	_spawn_pos = global_position
+	# 敵が狙う相手(マルチでは仲間の分身もこの組に入る)
+	add_to_group("players")
 	collision_layer = 2
 	collision_mask = 1
 	floor_max_angle = deg_to_rad(50)
