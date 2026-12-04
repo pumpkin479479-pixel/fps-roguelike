@@ -62,6 +62,10 @@ var drilling := false
 var fast_reload := false
 var _bm: BulletManager
 var _player: Player
+## マルチ: 撃った弾を仲間の画面にも出す(見た目だけ。ダメージは撃った本人の画面で当たった分をホストへ知らせる)
+## net_shot(位置, 速度, 寿命, 大きさ, 色, 貫通) / net_beam(始点, 終点, 色)
+static var net_shot := Callable()
+static var net_beam := Callable()
 var _rng := RandomNumberGenerator.new()
 
 
@@ -403,6 +407,8 @@ func _fire(g: GunInstance) -> void:
 	if t.hitscan:
 		var end := _bm.hitscan(origin, fwd, 200.0, g.damage, g.pierce)
 		Beam.spawn(get_tree().current_scene, muzzle, end, t.bullet_color)
+		if net_beam.is_valid():
+			net_beam.call(muzzle, end, t.bullet_color)
 	else:
 		# 複数の銃身(2連キャノンは上下2段): 弾の出る点(上の銃身)から下へずらして出す
 		var up := cam.global_basis.y
@@ -412,6 +418,8 @@ func _fire(g: GunInstance) -> void:
 				var dir := _spread_dir(base_dir, spread)
 				_bm.spawn(muzzle + off, dir * g.bullet_speed, BulletManager.Team.PLAYER, g.damage, g.bullet_life,
 					g.bullet_size, t.bullet_color, maxf(g.bullet_size * 0.6, 0.12), g.pierce)
+				if net_shot.is_valid():
+					net_shot.call(muzzle + off, dir * g.bullet_speed, g.bullet_life, g.bullet_size, t.bullet_color, g.pierce)
 
 	_kick = minf(_kick + 0.4 + g.recoil * 0.15, 1.5)
 	_bolt_t = 0.0

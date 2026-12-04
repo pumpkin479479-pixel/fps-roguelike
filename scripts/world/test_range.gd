@@ -244,7 +244,9 @@ func start_run(seed_val := -1) -> void:
 		d.parts = {}
 		d.part_seeds = {}
 		guns.append(d)
-	RunState.start(seed_val if seed_val >= 0 else randi(), guns)
+	var state := RunState.start(seed_val if seed_val >= 0 else randi(), guns)
+	# マルチ: ホストなら参加者も同じ seed でランへ出る
+	Net.host_started_run(state)
 	get_tree().change_scene_to_file.call_deferred(RUN_SCENE)
 
 
@@ -412,7 +414,10 @@ func _physics_process(_dt: float) -> void:
 			set_enemies(not enemies_on)
 			return
 		if _looking_at_gate():
-			start_run()
+			if Net.is_host():
+				start_run()
+			else:
+				_hud.call("toast", "参加中: ホストが出撃すると一緒にランへ出る")
 			return
 		var p := looked_pickup()
 		if p:

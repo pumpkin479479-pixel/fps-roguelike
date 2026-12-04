@@ -22,6 +22,7 @@ renderer/rendering_method="forward_plus"
 [autoload]
 
 Game="*res://scripts/autoload/game.gd"
+Net="*res://scripts/net/net.gd"
 
 [display]
 
