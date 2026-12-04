@@ -19,6 +19,8 @@ extends Node3D
 static var start_gun_id := ""
 ## 試射場で持っていた銃そのもの(性能・見た目をそのまま観察台へ持ち込み、戻るときに持ち帰る)
 static var carry_gun: GunInstance
+## 戻る先のシーン(試射場 / 拠点)
+static var return_scene := "res://scenes/armory.tscn"
 
 const GUN_HEIGHT := 1.3
 const SLOW := 0.25
@@ -292,7 +294,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_ESCAPE:
 				Engine.time_scale = 1.0
 				carry_gun = _gun  # 今見ている銃を持って戻る
-				get_tree().change_scene_to_file("res://scenes/test_range.tscn")
+				get_tree().change_scene_to_file(return_scene)
 
 
 func _set_view(yaw: float, pitch: float) -> void:

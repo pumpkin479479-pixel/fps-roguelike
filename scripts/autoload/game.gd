@@ -31,6 +31,7 @@ const ACTIONS := {
 	"bullet_storm": [KEY_F3],
 	"spawn_gun": [KEY_F4],
 	"gun_viewer": [KEY_F5],
+	"toggle_enemies": [KEY_F6],
 	"ui_release_mouse": [KEY_ESCAPE],
 }
 

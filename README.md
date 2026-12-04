@@ -14,7 +14,7 @@
 2. このリポジトリをクローンする
 3. Godot で `project.godot` を開く
 
-メインシーンは試射場 `scenes/test_range.tscn` です(F5 で起動)。
+メインシーンは拠点 `scenes/armory.tscn` です(F5 で起動)。敵は F6 で出し入れできます。敵が最初から出る試射場は `scenes/test_range.tscn`。
 
 - パーツの付け替えの試遊(Tab で付け替え、X で分解、手前のカカシで DPS 計測): [docs/parts_trial.md](docs/parts_trial.md)
 - M1(銃と弾幕の試作)の内容、操作、負荷テストの使い方: [docs/M1.md](docs/M1.md)

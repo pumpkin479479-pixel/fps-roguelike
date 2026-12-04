@@ -7,7 +7,7 @@ Ctrl か C  スライディング(走りながら) / Q か Alt  回避
 左クリック 射撃 / 右クリック 構える / R リロード
 1・2・ホイール 持ち替え / E 銃を拾う(2丁まで、3丁目は入れ替え) / X 見ている銃を分解
 Tab パーツの付け替え / V 近接(銃剣・ドリルを付けたとき)
-F3 弾幕ショー / F4 銃を1丁落とす / F5 持っている銃を観察台で見る / Esc マウス解放"""
+F6 敵を出す・消す / F3 弾幕ショー / F4 銃を1丁落とす / F5 持っている銃を観察台で見る / Esc マウス解放"""
 
 var _player: Player
 var _bm: BulletManager
@@ -81,7 +81,7 @@ func _process(dt: float) -> void:
 	_perf.text = "FPS %d  (%.1f ms)\n弾 %d 発   弾の更新 %.2f ms   地形判定 %d 回\n敵 %d 体%s" % [
 		Engine.get_frames_per_second(), dt * 1000.0, _bm.count, _bm.last_update_usec / 1000.0,
 		_bm.last_ray_count, get_tree().get_nodes_in_group("enemies").size(),
-		"   [弾幕ショー中]" if _range.get("storm") else ""]
+		("   [弾幕ショー中]" if _range.get("storm") else "") + ("" if _range.get("enemies_on") else "   [敵なし: F6 で出す]")]
 
 	var dodge := "回避 OK" if _player.dodge_cooldown <= 0.0 else "回避 %.1f" % _player.dodge_cooldown
 	var state := ["", "  スライディング", "  回避中"][_player.state] as String
