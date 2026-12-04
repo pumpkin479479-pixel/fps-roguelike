@@ -147,6 +147,9 @@ func _build_stage() -> void:
 	var wall_mat := RoomBuilder._mat(Color(0.43, 0.45, 0.50), true)
 	var box_mat := RoomBuilder._mat(Color(0.62, 0.48, 0.30), false)
 	var plat_mat := RoomBuilder._mat(Color(0.30, 0.45, 0.60), false)
+	var deck_mat := RoomBuilder._mat(Color(0.36, 0.40, 0.47), true)
+	var ramp_mat := RoomBuilder._mat(Color(0.70, 0.62, 0.32), false)
+	var pit_mat := RoomBuilder._mat(Color(0.20, 0.22, 0.26), true)
 	var floor_mats := {}
 	for t in FLOOR_COLORS:
 		floor_mats[t] = RoomBuilder._mat(FLOOR_COLORS[t], true)
@@ -160,7 +163,11 @@ func _build_stage() -> void:
 		var w: float = r[2] - r[0]
 		var d: float = r[3] - r[1]
 		var c := StagePlan.center(seg)
-		RoomBuilder._box(self, Vector3(c.x, -0.5, c.z), Vector3(w, 1, d), floor_mats[seg.type])
+		_floor(seg, floor_mats[seg.type], pit_mat)
+		for dk in seg.decks:
+			RoomBuilder._box(self, dk[0], dk[1], deck_mat)
+		for rp in seg.ramps:
+			_ramp(rp[0], rp[1], float(rp[2]), ramp_mat)
 		for side in ["n", "s", "e", "w"]:
 			_wall(seg, side, wall_mat)
 		for b in seg.boxes:
@@ -182,6 +189,29 @@ func _build_stage() -> void:
 			add_child(GunPickup.create(gun, gd[0]))
 	# 最初の区画の札
 	_sign("ラン seed %d\n奥のボスを倒して出口へ" % state.seed_value, StagePlan.center(_plan[0]) + Vector3(0, 3.2, -4), 64).billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+
+
+## 床。くぼみがあれば、くぼみの周りを厚い床(側面がくぼみの壁になる)で囲み、底を張る
+func _floor(seg: Dictionary, mat: Material, pit_mat: Material) -> void:
+	var r: Array = seg.rect
+	if seg.pit == null:
+		var c := StagePlan.center(seg)
+		RoomBuilder._box(self, Vector3(c.x, -0.5, c.z), Vector3(r[2] - r[0], 1, r[3] - r[1]), mat)
+		return
+	var p: Array = seg.pit
+	var t := StagePlan.PIT_D + 1.0
+	for q in [[r[0], r[1], r[2], p[1]], [r[0], p[3], r[2], r[3]], [r[0], p[1], p[0], p[3]], [p[2], p[1], r[2], p[3]]]:
+		if q[2] - q[0] > 0.01 and q[3] - q[1] > 0.01:
+			RoomBuilder._box(self, Vector3((q[0] + q[2]) * 0.5, -t * 0.5, (q[1] + q[3]) * 0.5), Vector3(q[2] - q[0], t, q[3] - q[1]), mat)
+	RoomBuilder._box(self, Vector3((p[0] + p[2]) * 0.5, -StagePlan.PIT_D - 0.5, (p[1] + p[3]) * 0.5), Vector3(p[2] - p[0], 1, p[3] - p[1]), pit_mat)
+
+
+## 坂: 上面が a から b へ伸びる板(厚さ 0.4)
+func _ramp(a: Vector3, b: Vector3, w: float, mat: Material) -> void:
+	var dir := b - a
+	var body := RoomBuilder._box(self, Vector3.ZERO, Vector3(w, 0.4, dir.length() + 0.3), mat)
+	body.basis = Basis.looking_at(dir.normalized(), Vector3.UP)
+	body.position = (a + b) * 0.5 - body.basis.y * 0.2
 
 
 ## 区画の辺 side の壁(開口の所は空ける)。壁は区画の外側に厚さ 1 で立てる
@@ -318,6 +348,7 @@ func _enter_segment(k: int) -> void:
 			en.hp = en.max_hp
 			en.hit_radius *= StagePlan.BOSS_SIZE[seg.boss]
 			en.set_meta("boss", seg.boss)
+			en.is_boss = true
 			_bosses[k] = en
 		en.killed.connect(_on_enemy_killed.bind(k))
 		add_child(en)

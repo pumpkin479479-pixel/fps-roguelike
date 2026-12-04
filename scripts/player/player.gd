@@ -8,6 +8,8 @@ extends CharacterBody3D
 ## 持っている銃が重いほど、速度・回避距離が落ちる(speed_mult、GunHolder が設定)。
 
 signal damaged(amount: float)
+## どこから撃たれた(殴られた)か。HUD の被弾方向の表示に使う
+signal hit_from(pos: Vector3)
 signal died
 
 const WALK_SPEED := 7.5
@@ -40,7 +42,10 @@ enum State { NORMAL, SLIDE, DODGE }
 var respawn_on_death := true
 
 var hp := 100.0
-var hit_radius := 0.5
+## 敵弾の当たり判定(見た目の体より細く短い。「意外と当たらない」くらいにする)
+## 半径と、足元から上端までの高さ。スライディング中は低くなる
+var hit_radius := 0.3
+var hit_height := 1.4
 var speed_mult := 1.0
 var state := State.NORMAL
 var dodge_cooldown := 0.0
@@ -191,6 +196,7 @@ func _slide(dt: float, wish: Vector3, on_floor: bool) -> void:
 
 func _update_camera(dt: float) -> void:
 	var eye := SLIDE_EYE if state == State.SLIDE else STAND_EYE
+	hit_height = 0.8 if state == State.SLIDE else 1.4
 	head.position.y = lerpf(head.position.y, eye, clampf(dt * 14.0, 0, 1))
 	var hs := Vector2(velocity.x, velocity.z).length()
 	var fov := BASE_FOV + clampf((hs - WALK_SPEED) * 0.9, 0.0, 14.0)
@@ -230,11 +236,13 @@ func add_recoil(deg: float) -> void:
 	rotate_y(deg_to_rad(randf_range(-0.25, 0.25) * deg))
 
 
-func take_bullet_hit(amount: float) -> void:
+func take_bullet_hit(amount: float, from := Vector3.INF) -> void:
 	if invuln > 0.0 or hp <= 0.0:
 		return
 	hp -= amount
 	damaged.emit(amount)
+	if from != Vector3.INF:
+		hit_from.emit(from)
 	if hp <= 0.0:
 		hp = 0.0
 		deaths += 1

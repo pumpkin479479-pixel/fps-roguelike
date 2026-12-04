@@ -15,6 +15,10 @@ extends Node3D
 ## 外から使う関数は spawn() / register_target() / count だけにしてある。
 
 enum Team { PLAYER = 0, ENEMY = 1 }
+## 敵弾がプレイヤーに当たるときは、弾の当たり判定をこの倍率で小さくする(見た目より当たりにくく)
+const ENEMY_SHOT_SCALE := 0.6
+## プレイヤーの当たり判定の下端(足元からの高さ)
+const HIT_BOTTOM := 0.35
 
 ## MultiMesh のバッファ1発分: 変換行列12 + 色4 + カスタム4(x=大きさ)
 const STRIDE := 20
@@ -134,8 +138,9 @@ func clear() -> void:
 	_mm.visible_instance_count = 0
 
 
-## 敵弾を受ける相手(プレイヤー)を登録する。相手は take_bullet_hit(damage) と
-## hit_radius プロパティを持つこと。
+## 敵弾を受ける相手(プレイヤー)を登録する。相手は take_bullet_hit(damage, from) と
+## hit_radius(半径)・hit_height(足元から当たり判定の上端までの高さ)を持つこと。
+## 当たり判定は足元 +HIT_BOTTOM から hit_height までの縦の棒(カプセル)。
 func register_target(node: Node3D) -> void:
 	if node not in _targets:
 		_targets.append(node)
@@ -221,11 +226,16 @@ func _step(dt: float) -> void:
 
 	var t_pos := PackedVector3Array()
 	var t_rad := PackedFloat32Array()
+	var t_top := PackedFloat32Array()
 	var t_hit := PackedFloat32Array()
+	var t_from := PackedVector3Array()
 	for t in _targets:
-		t_pos.append(t.global_position + Vector3(0, 0.9, 0))
+		t_pos.append(t.global_position)
 		t_rad.append(t.get("hit_radius"))
+		var hh = t.get("hit_height")
+		t_top.append(float(hh) if hh != null else 1.5)
 		t_hit.append(0.0)
+		t_from.append(Vector3.ZERO)
 	var nt := t_pos.size()
 
 	var space := get_world_3d().direct_space_state
@@ -276,13 +286,13 @@ func _step(dt: float) -> void:
 			else:
 				for k in nt:
 					var tp := t_pos[k]
-					var rr := t_rad[k] + r
+					var rr := t_rad[k] + r * ENEMY_SHOT_SCALE
 					var dx := tp.x - nx
-					var dy := tp.y - ny
+					var dy := clampf(ny, tp.y + HIT_BOTTOM, tp.y + t_top[k]) - ny
 					var dz := tp.z - nz
-					# プレイヤーは縦長なので y 方向を半分に縮めて判定する
-					if dx * dx + dy * dy * 0.25 + dz * dz < rr * rr:
+					if dx * dx + dy * dy + dz * dz < rr * rr:
 						t_hit[k] += dmg[i]
+						t_from[k] = Vector3(nx, ny, nz) - v
 						kill = true
 						break
 
@@ -328,7 +338,7 @@ func _step(dt: float) -> void:
 
 	for k in nt:
 		if t_hit[k] > 0.0:
-			_targets[k].call("take_bullet_hit", t_hit[k])
+			_targets[k].call("take_bullet_hit", t_hit[k], t_from[k])
 
 
 ## 同じ敵への1フレーム分の命中はまとめて1回だけ渡す(ダメージ数字も1つにまとまる)
