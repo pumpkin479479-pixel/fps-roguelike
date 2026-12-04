@@ -6,7 +6,8 @@ WASD 移動 / Shift ダッシュ / Space ジャンプ(空中でもう1回)
 Ctrl か C  スライディング(走りながら) / Q か Alt  回避
 左クリック 射撃 / 右クリック 構える / R リロード
 1・2・ホイール 持ち替え / E 銃を拾う(2丁まで、3丁目は入れ替え) / X 見ている銃を分解
-Tab パーツの付け替え / V 近接(銃剣・ドリルを付けたとき)
+Tab パーツの付け替え / V 近接(銃床で殴る。銃剣・ドリルを付けるとそちら)
+右奥の出撃ゲートで E: ランに出る
 F6 敵を出す・消す / F3 弾幕ショー / F4 銃を1丁落とす / F5 持っている銃を観察台で見る / Esc マウス解放"""
 
 var _player: Player
@@ -23,6 +24,8 @@ var _hurt: ColorRect
 var _hurt_a := 0.0
 var _toast: Label
 var _toast_t := 0.0
+## 被弾方向の表示(画面中央のまわりの赤い弧)
+var _arrows: HitArrows
 
 
 func setup(p: Player, bm: BulletManager, range_node: Node) -> void:
@@ -53,6 +56,11 @@ func _ready() -> void:
 	add_child(_cross)
 
 	_player.damaged.connect(func(_a): _hurt_a = 0.35)
+	_arrows = HitArrows.new()
+	_arrows.player = _player
+	_arrows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_arrows)
+	_player.hit_from.connect(_arrows.add)
 
 
 func _label(pos: Vector2, size: int) -> Label:
@@ -64,6 +72,12 @@ func _label(pos: Vector2, size: int) -> Label:
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(l)
 	return l
+
+
+## 操作説明を差し替える(ランなど、試射場と操作が違う場面で)
+func set_help(text: String) -> void:
+	if _help:
+		_help.text = text
 
 
 ## 画面中央の上に一言出す(分解で得たパーツなど)
@@ -134,6 +148,8 @@ func _process(dt: float) -> void:
 	_toast.reset_size()
 	_toast.position = Vector2((vp.x - _toast.size.x) * 0.5, vp.y * 0.22)
 	_cross.position = vp * 0.5
+	_arrows.position = vp * 0.5
+	_arrows.tick(dt)
 
 	_hurt_a = maxf(0.0, _hurt_a - dt)
 	_hurt.color.a = _hurt_a
@@ -152,3 +168,32 @@ class Crosshair extends Control:
 			draw_line(d * gap, d * (gap + 10.0), Color.BLACK, 4.0)
 			draw_line(d * gap, d * (gap + 10.0), c, 2.0)
 		draw_circle(Vector2.ZERO, 2.0, c)
+
+
+## 被弾した向きを、画面中央のまわりの赤い弧で 1 秒ほど出す(どこから撃たれたか分かるように)
+class HitArrows extends Control:
+	var player: Node3D
+	var _hits: Array = []   # [どこから, 残り時間]
+
+	func add(from: Vector3) -> void:
+		_hits.append([from, 1.0])
+		if _hits.size() > 6:
+			_hits.pop_front()
+
+	func tick(dt: float) -> void:
+		for h in _hits:
+			h[1] -= dt
+		_hits = _hits.filter(func(h): return h[1] > 0.0)
+		queue_redraw()
+
+	func _draw() -> void:
+		if player == null:
+			return
+		for h in _hits:
+			var to: Vector3 = (h[0] as Vector3) - player.global_position
+			var local := player.global_basis.inverse() * to
+			# 前(-z)が画面の上
+			var a := atan2(local.x, -local.z) - PI * 0.5
+			var col := Color(1.0, 0.15, 0.1, 0.85 * clampf(float(h[1]) * 1.5, 0.0, 1.0))
+			draw_arc(Vector2.ZERO, 110.0, a - 0.35, a + 0.35, 16, Color(0, 0, 0, col.a * 0.6), 10.0)
+			draw_arc(Vector2.ZERO, 110.0, a - 0.35, a + 0.35, 16, col, 6.0)
